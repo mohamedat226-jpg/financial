@@ -9,4 +9,11 @@ The skill folders in this directory are copied from two upstream repositories (M
 
 The superpowers plugin's SessionStart hook (which injects `using-superpowers` into every session) is not installed.
 
+## Local changes
+
+Duplicates removed to keep one skill per job: `code-review` (mattpocock; it shadowed Claude Code's built-in
+`/code-review`, which `implement` and `implement-spec` now call), `test-driven-development` and
+`systematic-debugging` (superpowers). References to the removed superpowers skills were repointed to
+`tdd` and `diagnosing-bugs`. Kept: `requesting-code-review` (other superpowers skills use its files).
+
 To update: re-copy those folders from the upstream repositories.
