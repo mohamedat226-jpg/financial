@@ -93,6 +93,81 @@ CREATE TABLE IF NOT EXISTS attachments (
   uploaded_by TEXT NOT NULL,
   uploaded_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS parties (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('customer','supplier')),
+  name TEXT NOT NULL,
+  name_ar TEXT NOT NULL,
+  vat_number TEXT,
+  cr_number TEXT,
+  city TEXT,
+  address TEXT,
+  phone TEXT,
+  email TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS invoices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  doc_type TEXT NOT NULL CHECK (doc_type IN ('sales','sales_credit','purchase','purchase_credit')),
+  number INTEGER,
+  party_id INTEGER NOT NULL REFERENCES parties(id),
+  date TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  supplier_ref TEXT,
+  original_id INTEGER REFERENCES invoices(id),
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','posted')),
+  subtotal REAL NOT NULL,
+  vat REAL NOT NULL,
+  total REAL NOT NULL,
+  journal_id INTEGER REFERENCES journals(id),
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  posted_by TEXT,
+  posted_at TEXT,
+  UNIQUE (doc_type, number)
+);
+CREATE INDEX IF NOT EXISTS ix_inv_party ON invoices(party_id, status);
+CREATE TABLE IF NOT EXISTS invoice_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+  line_no INTEGER NOT NULL,
+  description TEXT NOT NULL,
+  quantity REAL NOT NULL,
+  unit_price REAL NOT NULL,
+  account_code TEXT NOT NULL REFERENCES accounts(code),
+  vat_category TEXT NOT NULL CHECK (vat_category IN ('S','Z','E')),
+  vat_rate REAL NOT NULL,
+  net REAL NOT NULL,
+  vat REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL CHECK (kind IN ('receipt','payment')),
+  number INTEGER,
+  party_id INTEGER NOT NULL REFERENCES parties(id),
+  date TEXT NOT NULL,
+  amount REAL NOT NULL,
+  cash_account TEXT NOT NULL REFERENCES accounts(code),
+  reference TEXT,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','posted')),
+  journal_id INTEGER REFERENCES journals(id),
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  posted_by TEXT,
+  posted_at TEXT,
+  UNIQUE (kind, number)
+);
+CREATE TABLE IF NOT EXISTS allocations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payment_id INTEGER NOT NULL REFERENCES payments(id),
+  invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+  amount REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_alloc_inv ON allocations(invoice_id);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL,
@@ -122,9 +197,11 @@ def _connect() -> sqlite3.Connection:
 
 def conn() -> sqlite3.Connection:
     c = getattr(_local, "conn", None)
-    if c is None:
+    if c is None or getattr(_local, "path", None) != config.DB_PATH:   # reconnect if the database path was changed (tests)
+        if c is not None:
+            c.close()
         c = _connect()
-        _local.conn = c
+        _local.conn, _local.path = c, config.DB_PATH
     return c
 
 

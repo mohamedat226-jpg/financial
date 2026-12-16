@@ -46,6 +46,12 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
   No year-end closing entries exist yet: earlier years' profit appears on its own balance-sheet line.
 - The VAT summary is a ledger figure, not the ZATCA return. Never present it as the return.
 - Every UI string needs `en` and `ar` entries in `erp_app/static/i18n.js` (checked by `tests/test_erp_ui.py`).
+- Sales and purchases (`trade.py`, UI in `static/trade.js`): customers, suppliers, invoices, credit notes, receipts and payments
+  are drafts until another user posts them (same maker-checker rule). Posting gives the sequential number (SI/SC/PI/PC/RV/PV) and
+  writes the posted journal in the same transaction. A document's journal is never reversed: an invoice is corrected by a credit
+  note, which can never exceed what is still outstanding; an allocation can never exceed an invoice's outstanding amount.
+  VAT is per line (S 15 %, Z 0 %, E exempt), rounded half-up to 2 dp; the server recomputes all amounts. The aging report shows the
+  control account's ledger balance and flags any difference. These are bookkeeping records, not ZATCA (Fatoora) e-invoices.
 
 ## Commands
 - Install: `pip install -r requirements.txt`
@@ -57,6 +63,6 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
 - Full integration: `python -m pytest tests/test_e2e.py -v`
 - General ledger: `python -m pytest tests/test_gl.py -v`
 - Masar ERP: run `ERP_ADMIN_PASSWORD='…' python -m uvicorn erp_app.api:app --port 8001` (or `./run_erp.sh`);
-  tests `python -m pytest tests/test_erp.py tests/test_erp_ui.py -v`
+  tests `python -m pytest tests/test_erp.py tests/test_erp_trade.py tests/test_erp_ui.py -v`
 - CI: `.github/workflows/ci.yml` runs the suite on Python 3.11 and 3.13 for every pull request and push to `main`,
   with OpenCV and LibreOffice installed so the QR and Excel recalculation tests cannot silently skip.

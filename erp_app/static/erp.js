@@ -1,6 +1,6 @@
 /* Masar ERP – single-page UI (vanilla JS, EN/AR with RTL). Every figure comes from the server, which computes it
    from posted entries only. Routes: #/dashboard, #/accounts, #/journals[/new|/{id}[/edit]], #/ledger, #/trial-balance,
-   #/income, #/balance-sheet, #/vat, #/settings, #/users */
+   #/income, #/balance-sheet, #/vat, #/settings, #/users; sales and purchases routes are in trade.js */
 "use strict";
 
 const S = { token: sessionStorage.getItem("erpTok"), user: null, company: null, accounts: null, range: null, charts: [],
@@ -36,6 +36,12 @@ const ICONS = {
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  receipt: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
+  cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.4a2 2 0 0 0 2 1.6h7.6a2 2 0 0 0 2-1.5L21 8H6"/>',
+  cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01"/><path d="M18 12h.01"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  truck: '<path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/>',
 };
 const icon = (n, cls = "ico") => `<svg class="${cls}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -117,10 +123,14 @@ function viewLogin() {
 const NAV = [
   ["navOverview", [["dashboard", "dashboard", "grid"]]],
   ["navAccounting", [["accounts", "accounts", "tree"], ["journals", "journals", "book"]]],
+  ["navTrade", [["sales", "salesInvoices", "receipt"], ["purchases", "purchaseInvoices", "cart"], ["payments", "receiptsPayments", "cash"],
+    ["customers", "customers", "person"], ["suppliers", "suppliers", "truck"]]],
   ["navReports", [["ledger", "generalLedger", "ledger"], ["trial-balance", "trialBalance", "scale"], ["income", "incomeStatement", "chart"],
-    ["balance-sheet", "balanceSheet", "sheet"], ["vat", "vatSummary", "percent"]]],
+    ["balance-sheet", "balanceSheet", "sheet"], ["vat", "vatSummary", "percent"], ["aging", "agingReport", "clock"]]],
   ["navAdmin", [["settings", "companySettings", "building"], ["users", "users", "users", "manage_users"]]],
 ];
+
+const NAV_ALIAS = { inv: "", pay: "payments", party: "" };   // detail pages that belong to a list in the sidebar
 
 function shell(section) {
   const c = S.company, fy = c.fy_start ? `${c.fy_start.slice(0, 4)}${c.fy_end.slice(0, 4) !== c.fy_start.slice(0, 4) ? "/" + c.fy_end.slice(0, 4) : ""}` : "";
@@ -172,7 +182,7 @@ async function route() {
   const p = (location.hash.replace(/^#\/?/, "").split("?")[0] || "dashboard").split("/");
   const section = p[0];
   destroyCharts();
-  const main = shell(section);
+  const main = shell(NAV_ALIAS[section] || section);
   try {
     if (section === "accounts") await viewAccounts(main);
     else if (section === "journals") {
@@ -187,7 +197,7 @@ async function route() {
     else if (section === "vat") await viewVat(main);
     else if (section === "settings") await viewSettings(main);
     else if (section === "users" && S.user.permissions.manage_users) await viewUsers(main);
-    else await viewDashboard(main);
+    else if ((await routeTrade(section, p, main)) === false) await viewDashboard(main);
   } catch (e) { main.innerHTML = `<p class="err" role="alert">${esc(e.message)}</p>`; }
 }
 
@@ -305,7 +315,7 @@ async function viewJournal(main, jid) {
   const can = S.user.permissions;
   const isPreparer = j.preparers.includes(S.user.username);
   const canPost = j.status === "draft" && can.post && !isPreparer;
-  const canReverse = j.status === "posted" && can.edit && !j.reversed_by;
+  const canReverse = j.status === "posted" && can.edit && !j.reversed_by && !j.document;
   const meta = [["date", iso(j.date)], ["reference", j.reference ? esc(j.reference) : dash()], ["createdBy", esc(j.created_by)],
     ["source", t("src_" + j.source)]];
   if (j.status === "posted") meta.push(["postedBy", `${esc(j.posted_by)} · ${iso((j.posted_at || "").slice(0, 10))}`]);
@@ -317,6 +327,7 @@ async function viewJournal(main, jid) {
         ${canPost ? `<button class="btn primary" type="button" id="postBtn">${t("post")}</button>` : ""}
         ${canReverse ? `<button class="btn" type="button" id="revBtn">${t("reverse")}</button>` : ""}</div></div>
     ${j.status === "draft" && can.post && isPreparer ? `<p class="note" role="note">${t("sodNote")}</p>` : ""}
+    ${j.document ? `<p class="note">${t("fromDocument")} <a href="#/${j.document.kind === "invoice" ? "inv" : "pay"}/${j.document.id}">${docRef(j.document.type, j.document.number)}</a> · ${t("correctFromDocument")}</p>` : ""}
     ${j.reverses ? `<p class="note">${t("reversesEntry")} <a href="#/journals/${j.reverses.id}">${num(j.reverses.number, 0)}</a></p>` : ""}
     ${j.reversed_by ? `<p class="note">${t("reversedByEntry")} <a href="#/journals/${j.reversed_by.id}">${num(j.reversed_by.number, 0)}</a> (${t("st_" + j.reversed_by.status)})</p>` : ""}
     <form class="dates" id="revForm" hidden><div class="field"><label for="revDate">${t("reversalDate")}</label><input id="revDate" type="date" required min="${esc(j.date)}" value="${esc(today() < j.date ? j.date : today())}"></div>

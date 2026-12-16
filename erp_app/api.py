@@ -1,4 +1,4 @@
-"""FastAPI application for Masar ERP: users, company settings, chart of accounts, journal entries and reports."""
+"""FastAPI application for Masar ERP: users, company settings, chart of accounts, journal entries, sales and purchases, reports."""
 from __future__ import annotations
 
 import hashlib
@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, db, ledger, security
+from . import config, db, ledger, security, trade
 from .security import current_user, require
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -315,6 +315,212 @@ def attachment(aid: int, user=Depends(current_user)):
     return FileResponse(a["stored_path"], media_type=a["mime"], filename=a["original_name"])
 
 
+
+# ------------------------------------------------------------------------------- sales and purchases
+class PartyIn(BaseModel):
+    name: str = Field(max_length=200)
+    name_ar: str = Field(max_length=200)
+    vat_number: str | None = Field(default=None, max_length=20)
+    cr_number: str | None = Field(default=None, max_length=20)
+    city: str | None = Field(default=None, max_length=100)
+    address: str | None = Field(default=None, max_length=300)
+    phone: str | None = Field(default=None, max_length=40)
+    email: str | None = Field(default=None, max_length=200)
+    active: bool = True
+
+
+class InvoiceLineIn(BaseModel):
+    description: str = Field(max_length=300)
+    quantity: float
+    unit_price: float
+    account_code: str
+    vat_category: str = "S"
+
+
+class InvoiceIn(BaseModel):
+    doc_type: str
+    party_id: int
+    date: date
+    due_date: date | None = None
+    supplier_ref: str | None = Field(default=None, max_length=100)
+    original_id: int | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+    lines: list[InvoiceLineIn] = Field(max_length=500)
+
+
+class AllocationIn(BaseModel):
+    invoice_id: int
+    amount: float
+
+
+class PaymentIn(BaseModel):
+    kind: str
+    party_id: int
+    date: date
+    amount: float
+    cash_account: str
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=2000)
+    allocations: list[AllocationIn] = Field(default_factory=list, max_length=500)
+
+
+def _kind(kind: str) -> str:
+    if kind not in ("customer", "supplier"):
+        raise HTTPException(404, "Unknown party kind")
+    return kind
+
+
+@app.get("/api/parties/{kind}")
+def parties(kind: str, user=Depends(current_user)):
+    return trade.parties(_kind(kind))
+
+
+@app.post("/api/parties/{kind}")
+def add_party(kind: str, body: PartyIn, user=Depends(require("edit"))):
+    pid = _call(trade.add_party, _kind(kind), body.model_dump(), user["username"])
+    return trade.party(pid)
+
+
+@app.put("/api/parties/{kind}/{pid}")
+def update_party(kind: str, pid: int, body: PartyIn, user=Depends(require("edit"))):
+    p = trade.party(pid)
+    if not p or p["kind"] != _kind(kind):
+        raise HTTPException(404, "Not found")
+    _call(trade.update_party, pid, body.model_dump(), user["username"])
+    return trade.party(pid)
+
+
+@app.get("/api/parties/{kind}/{pid}/statement")
+def party_statement(kind: str, pid: int, start: date | None = None, end: date | None = None, user=Depends(current_user)):
+    p = trade.party(pid)
+    if not p or p["kind"] != _kind(kind):
+        raise HTTPException(404, "Not found")
+    return _call(trade.statement, pid, *_period(start, end))
+
+
+def _invoice(iid: int) -> dict:
+    inv = trade.get_invoice(iid)
+    if not inv:
+        raise HTTPException(404, "Document not found")
+    return inv
+
+
+@app.get("/api/invoices")
+def invoices(side: str = "sales", status: str | None = None, party_id: int | None = None, user=Depends(current_user)):
+    types = ("sales", "sales_credit") if side == "sales" else ("purchase", "purchase_credit")
+    return trade.list_invoices(types, status, party_id)
+
+
+@app.get("/api/invoices/open")
+def open_invoices(party_id: int, user=Depends(current_user)):
+    p = trade.party(party_id)
+    if not p:
+        raise HTTPException(404, "Not found")
+    t = ("sales",) if p["kind"] == "customer" else ("purchase",)
+    return [r for r in trade.list_invoices(t, "posted", party_id) if r["outstanding"] > 0]
+
+
+@app.post("/api/invoices")
+def create_invoice(body: InvoiceIn, user=Depends(require("edit"))):
+    iid = _call(trade.create_invoice, body.doc_type, body.model_dump(exclude={"doc_type"}), user["username"])
+    return trade.get_invoice(iid)
+
+
+@app.get("/api/invoices/{iid}")
+def invoice(iid: int, user=Depends(current_user)):
+    return _invoice(iid)
+
+
+@app.put("/api/invoices/{iid}")
+def update_invoice(iid: int, body: InvoiceIn, user=Depends(require("edit"))):
+    if _invoice(iid)["status"] != "draft":
+        raise HTTPException(409, "A posted document cannot be changed; issue a credit note instead")
+    _call(trade.update_invoice, iid, body.model_dump(exclude={"doc_type"}), user["username"])
+    return trade.get_invoice(iid)
+
+
+@app.delete("/api/invoices/{iid}")
+def delete_invoice(iid: int, user=Depends(require("edit"))):
+    if _invoice(iid)["status"] != "draft":
+        raise HTTPException(409, "A posted document cannot be deleted")
+    _call(trade.delete_draft_invoice, iid, user["username"])
+    return {"ok": True}
+
+
+@app.post("/api/invoices/{iid}/post")
+def post_invoice(iid: int, user=Depends(require("post"))):
+    inv = _invoice(iid)
+    if inv["status"] != "draft":
+        raise HTTPException(409, "The document is already posted")
+    if user["username"] in inv["preparers"]:
+        raise HTTPException(403, ledger.SOD_MESSAGE)
+    _call(trade.post_invoice, iid, user["username"])
+    return trade.get_invoice(iid)
+
+
+@app.get("/api/invoices/{iid}/history")
+def invoice_history(iid: int, user=Depends(current_user)):
+    _invoice(iid)
+    return db.q("SELECT ts,user,action,field,note FROM audit_log WHERE entity='invoice' AND entity_id=? ORDER BY id", (iid,))
+
+
+def _payment(pid: int) -> dict:
+    pm = trade.get_payment(pid)
+    if not pm:
+        raise HTTPException(404, "Document not found")
+    return pm
+
+
+@app.get("/api/payments")
+def payments(kind: str | None = None, party_id: int | None = None, user=Depends(current_user)):
+    return trade.list_payments(kind, party_id)
+
+
+@app.post("/api/payments")
+def create_payment(body: PaymentIn, user=Depends(require("edit"))):
+    d = body.model_dump(exclude={"kind"})
+    pid = _call(trade.create_payment, body.kind, d, user["username"])
+    return trade.get_payment(pid)
+
+
+@app.get("/api/payments/{pid}")
+def payment(pid: int, user=Depends(current_user)):
+    return _payment(pid)
+
+
+@app.put("/api/payments/{pid}")
+def update_payment(pid: int, body: PaymentIn, user=Depends(require("edit"))):
+    if _payment(pid)["status"] != "draft":
+        raise HTTPException(409, "A posted document cannot be changed")
+    _call(trade.update_payment, pid, body.model_dump(exclude={"kind"}), user["username"])
+    return trade.get_payment(pid)
+
+
+@app.delete("/api/payments/{pid}")
+def delete_payment(pid: int, user=Depends(require("edit"))):
+    if _payment(pid)["status"] != "draft":
+        raise HTTPException(409, "A posted document cannot be deleted")
+    _call(trade.delete_draft_payment, pid, user["username"])
+    return {"ok": True}
+
+
+@app.post("/api/payments/{pid}/post")
+def post_payment(pid: int, user=Depends(require("post"))):
+    pm = _payment(pid)
+    if pm["status"] != "draft":
+        raise HTTPException(409, "The document is already posted")
+    if user["username"] in pm["preparers"]:
+        raise HTTPException(403, ledger.SOD_MESSAGE)
+    _call(trade.post_payment, pid, user["username"])
+    return trade.get_payment(pid)
+
+
+@app.get("/api/payments/{pid}/history")
+def payment_history(pid: int, user=Depends(current_user)):
+    _payment(pid)
+    return db.q("SELECT ts,user,action,field,note FROM audit_log WHERE entity='payment' AND entity_id=? ORDER BY id", (pid,))
+
+
 # ---------------------------------------------------------------------------------------- reports
 @app.get("/api/reports/dashboard")
 def dashboard(start: date | None = None, end: date | None = None, user=Depends(current_user)):
@@ -346,6 +552,11 @@ def balance_sheet(as_of: date | None = None, user=Depends(current_user)):
 @app.get("/api/reports/vat")
 def vat(start: date | None = None, end: date | None = None, user=Depends(current_user)):
     return _call(ledger.vat_summary, *_period(start, end))
+
+
+@app.get("/api/reports/aging")
+def aging(kind: str = "customer", as_of: date | None = None, user=Depends(current_user)):
+    return _call(trade.aging, kind, as_of or date.today())
 
 
 # ----------------------------------------------------------------------------------------- static
