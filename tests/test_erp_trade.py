@@ -58,7 +58,7 @@ def test_01_documents_need_the_chart(erp):
     inv = acct.post("/api/invoices", json={"doc_type": "sales", "party_id": ST["cust"], "date": "2026-03-01",
                                            "lines": [_ln("x", 1, 100, "4110")]})
     assert inv.status_code == 400                                   # chart of accounts is still empty
-    assert acct.post("/api/accounts/standard").json()["added"] == 22
+    assert acct.post("/api/accounts/standard").json()["added"] == 23
 
 
 def test_02_parties(erp):

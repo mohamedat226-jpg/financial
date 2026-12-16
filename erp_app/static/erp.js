@@ -41,6 +41,7 @@ const ICONS = {
   cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01"/><path d="M18 12h.01"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   truck: '<path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   down: '<path d="M3 7l6 6 4-4 8 8"/><path d="M21 11v6h-6"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
@@ -124,7 +125,7 @@ function viewLogin() {
 
 /* --------------------------------------------------------------------------------------------- shell */
 const NAV = [
-  ["navOverview", [["dashboard", "dashboard", "grid"]]],
+  ["navOverview", [["dashboard", "dashboard", "grid"], ["setup", "programSetup", "check"]]],
   ["navAccounting", [["accounts", "accounts", "tree"], ["journals", "journals", "book"], ["assets", "fixedAssets", "box"],
     ["depreciation", "depreciationRuns", "down"], ["closing", "yearEndClosing", "lock"]]],
   ["navTrade", [["sales", "salesInvoices", "receipt"], ["purchases", "purchaseInvoices", "cart"], ["payments", "receiptsPayments", "cash"],
@@ -202,7 +203,8 @@ async function route() {
     else if (section === "settings") await viewSettings(main);
     else if (section === "closing") await viewClosing(main);
     else if (section === "users" && S.user.permissions.manage_users) await viewUsers(main);
-    else if ((await routeTrade(section, p, main)) === false && (await routeAssets(section, p, main)) === false) await viewDashboard(main);
+    else if ((await routeTrade(section, p, main)) === false && (await routeAssets(section, p, main)) === false
+      && (await routeSetup(section, p, main)) === false) await viewDashboard(main);
   } catch (e) { main.innerHTML = `<p class="err" role="alert">${esc(e.message)}</p>`; }
 }
 
@@ -231,12 +233,13 @@ const empty = (k) => `<p class="empty">${t(k)}</p>`;
 /* ------------------------------------------------------------------------------------------ dashboard */
 async function viewDashboard(main) {
   const r = range();
-  const d = await api("GET", `/api/reports/dashboard?start=${r.start}&end=${r.end}`);
+  const [d, setup] = await Promise.all([api("GET", `/api/reports/dashboard?start=${r.start}&end=${r.end}`), api("GET", "/api/setup")]);
   const stat = (label, value) => `<div><dt>${t(label)}</dt><dd>${value}</dd></div>`;
   const kpi = (id, title, figure, stats) => `<section class="kpi" aria-labelledby="${id}"><h2 id="${id}">${t(title)}</h2>
     <div class="kpi-bot"><div class="figure">${num(figure, 0)}</div><dl>${stats.join("")}</dl></div></section>`;
   const maxExp = Math.max(0, ...d.expenses_by_account.map((x) => x.amount));
   main.innerHTML = `${head(t("dashboard"), t("dashboardSub"), rangeForm(r))}${rangeErr}
+    ${setup.complete ? "" : `<p class="note" role="note">${t("setupBanner")} <a href="#/setup">${t("programSetup")}</a></p>`}
     ${d.drafts ? `<p class="note">${esc(tf("draftsExcluded", { n: d.drafts }))} · <a href="#/journals">${t("journals")}</a></p>` : ""}
     <div class="grid">
       ${kpi("k-rev", "revenue", d.revenue, [stat("entries", num(d.posted_entries, 0)), stat("period", `${iso(d.from.slice(5))} – ${iso(d.to.slice(5))}`)])}
@@ -269,7 +272,7 @@ async function viewDashboard(main) {
 
 /* -------------------------------------------------------------------------------- chart of accounts */
 const TYPES = ["asset", "liability", "equity", "revenue", "expense"];
-const SUBS = ["cash", "receivable", "payable", "inventory", "vat_input", "vat_output", "cost_of_sales"];
+const SUBS = ["cash", "receivable", "payable", "inventory", "vat_input", "vat_output", "cost_of_sales", "opening"];
 async function viewAccounts(main) {
   const accts = await loadAccounts(true);
   const can = S.user.permissions.edit;

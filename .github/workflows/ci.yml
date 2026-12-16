@@ -51,6 +51,7 @@ jobs:
           node --check erp_app/static/erp.js
           node --check erp_app/static/trade.js
           node --check erp_app/static/assets.js
+          node --check erp_app/static/setup.js
           node --check erp_app/static/i18n.js
 
       # The QR, LibreOffice and OCR tests skip themselves when their tool is missing.

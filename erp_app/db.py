@@ -296,12 +296,15 @@ def init() -> None:
 
 # columns added after a table was first created: CREATE TABLE IF NOT EXISTS does not add them to an existing database
 ADDED_COLUMNS = {"payments": ("void_date TEXT", "void_reason TEXT", "void_requested_by TEXT", "void_requested_at TEXT",
-                              "void_journal_id INTEGER REFERENCES journals(id)", "voided_by TEXT", "voided_at TEXT")}
+                              "void_journal_id INTEGER REFERENCES journals(id)", "voided_by TEXT", "voided_at TEXT"),
+                 "company": ("opening_none INTEGER NOT NULL DEFAULT 0", "opening_none_by TEXT", "opening_none_at TEXT")}
 
 
 def _add_columns(c: sqlite3.Connection) -> None:
     for table, cols in ADDED_COLUMNS.items():
         have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        if not have:                    # the table does not exist (yet): CREATE TABLE gives it every column
+            continue
         for col in cols:
             if col.split()[0] not in have:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col}")

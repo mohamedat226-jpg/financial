@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 STATIC = Path(__file__).resolve().parents[1] / "erp_app" / "static"
-JS = "".join((STATIC / f).read_text(encoding="utf-8") for f in ("erp.js", "trade.js", "assets.js"))
+JS = "".join((STATIC / f).read_text(encoding="utf-8") for f in ("erp.js", "trade.js", "assets.js", "setup.js"))
 I18N = (STATIC / "i18n.js").read_text(encoding="utf-8")
 
 
@@ -24,10 +24,10 @@ EN, AR = set(_KEYS["en"]), set(_KEYS["ar"])
 DYNAMIC = {
     "st_": ("draft", "posted"),
     "src_": ("manual", "reversal", "sales_invoice", "sales_credit", "purchase_invoice", "purchase_credit", "receipt", "payment",
-             "receipt_void", "payment_void", "closing", "depreciation", "asset_disposal"),
+             "receipt_void", "payment_void", "closing", "depreciation", "asset_disposal", "opening"),
     "role_": ("viewer", "accountant", "financial_manager", "admin"),
     "type_": ("asset", "liability", "equity", "revenue", "expense"),
-    "sub_": ("cash", "receivable", "payable", "inventory", "vat_input", "vat_output", "cost_of_sales"),
+    "sub_": ("cash", "receivable", "payable", "inventory", "vat_input", "vat_output", "cost_of_sales", "opening"),
     "act_": ("create", "update_draft", "post", "explanation", "attach", "delete_draft", "update", "void_request", "void_cancel", "void",
              "delete", "disposal_request", "disposal_cancel", "dispose", "depreciate"),
     "dt_": ("sales", "sales_credit", "purchase", "purchase_credit", "receipt", "payment", "receipt_void", "payment_void"),
@@ -37,6 +37,7 @@ DYNAMIC = {
              "pending_voids", "unbalanced", "pending_depreciation", "pending_disposals", "depreciation_due"),
     "dblk_": ("future", "locked", "not_after_last", "pending_disposals"),
     "dr_": ("requested", "posted", "cancelled"), "fa_": ("active", "disposed"), "rk_": ("cost", "accumulated"),
+    "step_": ("company", "chart", "users", "opening", "assets"), "stepHelp_": ("company", "chart", "users", "opening", "assets"),
     "cl_": ("requested", "closed", "cancelled"),
     "ag_": ("current", "d1_30", "d31_60", "d61_90", "d90_plus", "unallocated", "total"),
 }
@@ -53,7 +54,7 @@ def test_every_literal_key_is_translated():
     used |= {k for k in re.findall(r"\"([a-zA-Z]+)\"", " ".join(re.findall(r"const NAV = \[(.*?)\];", JS, re.S))) if k not in
              {"dashboard", "accounts", "journals", "ledger", "income", "vat", "settings", "users", "grid", "tree", "book", "scale",
               "chart", "sheet", "percent", "building", "manage_users", "sales", "purchases", "payments", "suppliers", "aging",
-              "receipt", "cart", "cash", "person", "truck", "clock", "closing", "lock", "assets", "box", "depreciation", "down"}} | {"dashboard", "accounts", "journals", "users", "suppliers"}
+              "receipt", "cart", "cash", "person", "truck", "clock", "closing", "lock", "assets", "box", "depreciation", "down", "setup", "check"}} | {"dashboard", "accounts", "journals", "users", "suppliers"}
     # keys picked with a ternary, e.g. t(side === "sales" ? "salesInvoices" : "purchaseInvoices")
     used |= set(re.findall(r"\bt\([^()]*?\? \"([A-Za-z]+)\" : \"[A-Za-z]+\"\)", JS))
     used |= set(re.findall(r"\bt\([^()]*?\? \"[A-Za-z]+\" : \"([A-Za-z]+)\"\)", JS))

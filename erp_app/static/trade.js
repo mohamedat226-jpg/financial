@@ -68,14 +68,17 @@ async function viewInvoiceForm(main, iid) {
   const orig = isCredit && origId ? await api("GET", `/api/invoices/${origId}`) : null;
   if (isCredit && !orig) { main.innerHTML = `<p class="err" role="alert">${t("creditNeedsInvoice")}</p>`; return; }
   const [accts, parties] = await Promise.all([loadAccounts(true), api("GET", `/api/parties/${isSales ? "customer" : "supplier"}`)]);
-  const usable = accts.filter((a) => (isSales ? a.type === "revenue" : a.type === "expense" || a.type === "asset") && !BLOCKED_SUBS.includes(a.subtype));
+  const usable = accts.filter((a) => ((isSales ? a.type === "revenue" : a.type === "expense" || a.type === "asset") && !BLOCKED_SUBS.includes(a.subtype))
+    || (!isCredit && a.subtype === "opening"));    // an opening invoice: a balance brought forward from earlier books
+  const openingAcct = !inv && query().get("opening") ? accts.find((a) => a.subtype === "opening") : null;
   const back = isSales ? "#/sales" : "#/purchases";
   if (!usable.length || (!parties.length && !orig)) {
     main.innerHTML = `${head(t("dt_" + type))}<section class="panel"><p class="empty">${t(!usable.length ? "noAccounts" : isSales ? "noCustomers" : "noSuppliers")}</p>
       <a class="btn" href="${!usable.length ? "#/accounts" : isSales ? "#/customers" : "#/suppliers"}">${t(!usable.length ? "accounts" : isSales ? "customers" : "suppliers")}</a></section>`;
     return;
   }
-  const lines = inv ? inv.lines.map((l) => ({ ...l })) : [{ quantity: 1, vat_category: "S" }];
+  const lines = inv ? inv.lines.map((l) => ({ ...l }))
+    : openingAcct ? [{ quantity: 1, vat_category: "E", account_code: openingAcct.code, description: t("openingBalanceLine") }] : [{ quantity: 1, vat_category: "S" }];
   const partyId = inv ? inv.party_id : orig ? orig.party_id : "";
   const aopts = (sel) => `<option value="">${t("choose")}</option>` + usable.map((a) => `<option value="${esc(a.code)}" ${a.code === sel ? "selected" : ""}>${esc(a.code)} · ${esc(acctName(a))}</option>`).join("");
   const copts = (sel) => ["S", "Z", "E"].map((c) => `<option value="${c}" ${c === (sel || "S") ? "selected" : ""}>${t("vat_" + c)}</option>`).join("");
@@ -89,6 +92,7 @@ async function viewInvoiceForm(main, iid) {
     <td><button type="button" class="icon-btn" data-rm="${i}" aria-label="${esc(t("removeLine"))} ${i + 1}">${icon("x")}</button></td></tr>`;
   main.innerHTML = `<p><a href="${iid ? "#/inv/" + iid : orig ? "#/inv/" + orig.id : back}">← ${t("cancel")}</a></p>
     ${head(t(iid ? "editDraft" : "new_" + type), orig ? `${t("againstInvoice")} ${docRef(orig.doc_type, orig.number)} · ${t("outstanding")} ${num(orig.outstanding)}` : t("invoiceFormSub"))}
+    ${openingAcct ? `<p class="note" role="note">${t("openingInvoiceNote")}</p>` : ""}
     <form id="iForm" novalidate>
       <div class="form-grid">
         <div class="field span2"><label for="ifParty">${t(isSales ? "customer" : "supplier")}</label>

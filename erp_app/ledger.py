@@ -19,7 +19,7 @@ from datetime import date
 from . import db
 
 ACCOUNT_TYPES = ("asset", "liability", "equity", "revenue", "expense")
-SUBTYPES = ("cash", "receivable", "payable", "inventory", "vat_input", "vat_output", "cost_of_sales")
+SUBTYPES = ("cash", "receivable", "payable", "inventory", "vat_input", "vat_output", "cost_of_sales", "opening")
 DEBIT_NORMAL = ("asset", "expense")
 TOL = 0.005
 SOD_MESSAGE = "Segregation of duties: you prepared or changed this entry, so another user must post it"
@@ -39,6 +39,7 @@ STANDARD_CHART = [
     ("2410", "End-of-service provision", "مخصص مكافأة نهاية الخدمة", "liability", None),
     ("3110", "Share capital", "رأس المال", "equity", None),
     ("3210", "Retained earnings", "الأرباح المبقاة", "equity", None),
+    ("3900", "Opening balance clearing", "حساب وسيط للأرصدة الافتتاحية", "equity", "opening"),
     ("4110", "Sales revenue", "إيرادات المبيعات", "revenue", None),
     ("4210", "Other income", "إيرادات أخرى", "revenue", None),
     ("4310", "Gain on disposal of assets", "أرباح استبعاد الأصول", "revenue", None),
@@ -78,6 +79,8 @@ def add_account(code: str, name: str, name_ar: str, type_: str, subtype: str | N
         raise LedgerError(f"Account type must be one of {', '.join(ACCOUNT_TYPES)}")
     if subtype is not None and subtype not in SUBTYPES:
         raise LedgerError(f"Account subtype must be one of {', '.join(SUBTYPES)}")
+    if subtype == "opening" and type_ != "equity":
+        raise LedgerError("The opening balance clearing account must be an equity account")
     if account(code):
         raise LedgerError(f"Account {code} already exists")
     with db.tx() as c:

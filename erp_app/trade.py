@@ -151,9 +151,16 @@ def _clean_invoice(doc_type: str, d: dict) -> dict:
             raise LedgerError(f"Line {i}: quantity must be above zero and the price cannot be negative")
         a = accts.get(str(ln.get("account_code") or ""))
         allowed = ("revenue",) if doc_type.startswith("sales") else ("expense", "asset")
-        if not a or a["type"] not in allowed or a["subtype"] in blocked:
-            raise LedgerError(f"Line {i}: choose a {'revenue' if doc_type.startswith('sales') else 'expense or asset'} account")
         cat = ln.get("vat_category") or "S"
+        if a and a["subtype"] == "opening":
+            # an opening invoice: a customer's or supplier's balance brought forward from earlier books, against the
+            # opening balance clearing account. Its VAT was accounted for in the earlier books, so it carries none here.
+            if doc_type.endswith("_credit"):
+                raise LedgerError(f"Line {i}: the opening balance account is used on invoices only, not on credit notes")
+            if cat != "E":
+                raise LedgerError(f"Line {i}: an opening balance line carries no VAT; use category E")
+        elif not a or a["type"] not in allowed or a["subtype"] in blocked:
+            raise LedgerError(f"Line {i}: choose a {'revenue' if doc_type.startswith('sales') else 'expense or asset'} account")
         if cat not in VAT_CATEGORIES:
             raise LedgerError(f"Line {i}: VAT category must be S, Z or E")
         net = _half_up(qty * price)

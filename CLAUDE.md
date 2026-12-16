@@ -71,6 +71,14 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
   accumulated depreciation, records proceeds (15 % output VAT when standard-rated) and the gain or loss. An asset is changed or
   deleted only before any depreciation or disposal. Year-end closing is blocked until depreciation is booked to the year end and
   no run or disposal is pending. Impairment, revaluation and changes in estimates are not handled.
+- Programme setup (`setup.py`, route `setup`, UI in `static/setup.js`): a checklist (company and financial year, chart with the
+  control accounts, at least two active users who can prepare and one who can post, opening balances; fixed assets optional) computed
+  from the data, never stored as ticks. Opening balances use the clearing-account method: customers' and suppliers' open items are
+  opening invoices whose single line goes to the `opening` subtype account (3900, equity) with VAT category E (no VAT re-booked, no
+  credit note against 3900); the other balance-sheet accounts go into one opening journal (source `opening`, a draft dated before the
+  first financial year) to which the server adds the 3900 difference. It is posted by another user like any entry. The step is done
+  only when that journal is posted, no opening invoice is a draft and 3900's posted balance is zero, or when an admin marks that the
+  company has no opening balances (refused once an opening entry exists).
 
 ## Commands
 - Install: `pip install -r requirements.txt`
@@ -82,6 +90,6 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
 - Full integration: `python -m pytest tests/test_e2e.py -v`
 - General ledger: `python -m pytest tests/test_gl.py -v`
 - Masar ERP: run `ERP_ADMIN_PASSWORD='…' python -m uvicorn erp_app.api:app --port 8001` (or `./run_erp.sh`);
-  tests `python -m pytest tests/test_erp.py tests/test_erp_trade.py tests/test_erp_closing.py tests/test_erp_assets.py tests/test_erp_ui.py -v`
+  tests `python -m pytest tests/test_erp.py tests/test_erp_trade.py tests/test_erp_closing.py tests/test_erp_assets.py tests/test_erp_setup.py tests/test_erp_ui.py -v`
 - CI: `.github/workflows/ci.yml` runs the suite on Python 3.11 and 3.13 for every pull request and push to `main`,
   with OpenCV and LibreOffice installed so the QR and Excel recalculation tests cannot silently skip.

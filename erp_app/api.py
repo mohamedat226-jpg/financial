@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import closing, config, db, fixed_assets, ledger, security, trade
+from . import closing, config, db, fixed_assets, ledger, security, setup, trade
 from .security import current_user, require
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -631,6 +631,52 @@ def closing_approve(cid: int, user=Depends(require("post"))):
 def closing_cancel(cid: int, user=Depends(require("edit"))):
     _call(closing.cancel, cid, user["username"])
     return db.q1("SELECT * FROM fiscal_closes WHERE id=?", (cid,))
+
+
+# -------------------------------------------------------------------------------------------- setup
+class OpeningLineIn(BaseModel):
+    account_code: str
+    debit: float = 0
+    credit: float = 0
+
+
+class OpeningIn(BaseModel):
+    date: date
+    lines: list[OpeningLineIn]
+
+
+class NoOpeningIn(BaseModel):
+    none: bool
+
+
+@app.get("/api/setup")
+def setup_status(user=Depends(current_user)):
+    return setup.status()
+
+
+@app.get("/api/setup/opening")
+def setup_opening(user=Depends(current_user)):
+    oj = setup.opening_journal()
+    return {"accounts": setup.opening_accounts(), "clearing_account": setup.clearing_account(),
+            "journal": ledger.get_journal(oj["id"]) if oj else None, "default_date": setup.default_opening_date()}
+
+
+@app.post("/api/setup/opening")
+def setup_opening_create(body: OpeningIn, user=Depends(require("edit"))):
+    jid = _call(setup.create_opening, body.date, [x.model_dump() for x in body.lines], user["username"])
+    return ledger.get_journal(jid)
+
+
+@app.put("/api/setup/opening/{jid}")
+def setup_opening_update(jid: int, body: OpeningIn, user=Depends(require("edit"))):
+    _call(setup.update_opening, jid, body.date, [x.model_dump() for x in body.lines], user["username"])
+    return ledger.get_journal(jid)
+
+
+@app.post("/api/setup/no-opening")
+def setup_no_opening(body: NoOpeningIn, user=Depends(require("settings"))):
+    _call(setup.mark_no_opening, body.none, user["username"])
+    return setup.status()
 
 
 # ------------------------------------------------------------------------------------------ fixed assets
