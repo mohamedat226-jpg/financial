@@ -196,6 +196,7 @@ def get_journal(jid: int) -> dict | None:
     j["total_credit"] = round(sum(x["credit"] for x in j["lines"]), 2)
     j["attachments"] = db.q("SELECT id,original_name,size,mime,sha256,uploaded_by,uploaded_at FROM gl_attachments "
                             "WHERE journal_id=? ORDER BY id", (jid,))
+    j["preparers"] = preparers(jid)
     return j
 
 
@@ -224,10 +225,24 @@ def update_draft(jid: int, d: date, description: str, reference: str | None, lin
                new={"date": d.isoformat(), "lines": clean}, c=c)
 
 
+SOD_MESSAGE = "Segregation of duties: you prepared or changed this entry, so another user must post it"
+
+
+def preparers(jid: int) -> list[str]:
+    """Users who created the entry or changed its draft. None of them may post it (maker-checker)."""
+    j = db.q1("SELECT created_by FROM gl_journals WHERE id=?", (jid,))
+    if not j:
+        return []
+    rows = db.q("SELECT DISTINCT user FROM audit_log WHERE entity='journal' AND entity_id=? AND action='update_draft'", (jid,))
+    return sorted({j["created_by"], *(r["user"] for r in rows)})
+
+
 def post_journal(jid: int, user: str) -> None:
     j = get_journal(jid)
     if j["status"] != "draft":
         raise GLError("Entry is already posted")
+    if user in j["preparers"]:
+        raise GLError(SOD_MESSAGE)
     _clean_lines(j["engagement_id"], [dict(x) for x in j["lines"]])   # re-check balance and accounts at posting time
     with db.tx() as c:
         c.execute("UPDATE gl_journals SET status='posted', posted_by=?, posted_at=? WHERE id=? AND status='draft'",

@@ -23,6 +23,18 @@ def gl_ctx():
         yield c, eid
 
 
+@pytest.fixture(scope="module")
+def approver(gl_ctx):
+    """A second user who posts entries: the preparer (admin) may not post their own (maker-checker)."""
+    c, _ = gl_ctx
+    assert c.post("/api/users", json={"username": "gl_approver", "full_name": "Approver", "password": "Approver#1234",
+                                      "role": "manager"}).status_code == 200
+    with TestClient(app) as a:
+        a.headers["Authorization"] = "Bearer " + a.post("/api/login", json={"username": "gl_approver",
+                                                                            "password": "Approver#1234"}).json()["token"]
+        yield a
+
+
 def test_01_chart_is_empty_until_loaded(gl_ctx):
     c, eid = gl_ctx
     assert c.get(f"/api/engagements/{eid}/gl/accounts").json() == []
@@ -55,7 +67,7 @@ def test_03_rejects_invalid_entries(gl_ctx, lines, needle):
     assert r.status_code == 400 and needle in r.json()["detail"]
 
 
-def test_04_draft_post_and_lock(gl_ctx):
+def test_04_draft_post_and_lock(gl_ctx, approver):
     c, eid = gl_ctx
     body = {"date": "2026-12-08", "description": "Purchases", "lines": [_line("1310", 5000, desc="Purchases"),
                                                                          _line("1120", credit=5000, desc="Purchases")]}
@@ -68,8 +80,9 @@ def test_04_draft_post_and_lock(gl_ctx):
     # drafts can change
     body["lines"][0]["debit"] = body["lines"][1]["credit"] = 4000
     assert c.put(f"/api/engagements/{eid}/gl/journals/{j['id']}", json=body).json()["total_debit"] == 4000
-    assert c.post(f"/api/engagements/{eid}/gl/journals/{j['id']}/post").json()["status"] == "posted"
-    assert c.post(f"/api/engagements/{eid}/gl/journals/{j['id']}/post").status_code == 409
+    p = approver.post(f"/api/engagements/{eid}/gl/journals/{j['id']}/post").json()
+    assert p["status"] == "posted" and p["posted_by"] == "gl_approver" and p["created_by"] == "admin"
+    assert approver.post(f"/api/engagements/{eid}/gl/journals/{j['id']}/post").status_code == 409
     assert c.put(f"/api/engagements/{eid}/gl/journals/{j['id']}", json=body).status_code == 409
     log = c.get(f"/api/engagements/{eid}/audit-log").json()
     assert any(x["entity"] == "journal" and x["action"] == "post" for x in log)
@@ -92,11 +105,11 @@ def test_05_explanation_and_attachments_after_posting(gl_ctx):
     assert c.get(f"/api/engagements/{eid}/gl/attachments/{att[0]['id']}").content == pdf
 
 
-def test_06_dashboard_figures_come_from_posted_entries(gl_ctx):
+def test_06_dashboard_figures_come_from_posted_entries(gl_ctx, approver):
     c, eid = gl_ctx
     def post(d, desc, lines):
         j = c.post(f"/api/engagements/{eid}/gl/journals", json={"date": d, "description": desc, "lines": lines}).json()
-        assert c.post(f"/api/engagements/{eid}/gl/journals/{j['id']}/post").status_code == 200
+        assert approver.post(f"/api/engagements/{eid}/gl/journals/{j['id']}/post").status_code == 200
     post("2026-02-10", "Credit sale", [_line("1210", 5750), _line("4110", credit=5000), _line("2210", credit=750)])
     post("2026-03-31", "Salaries", [_line("5210", 3000), _line("1120", credit=3000)])
     post("2025-12-31", "Opening capital", [_line("1120", 20000), _line("3110", credit=20000)])   # before the period
@@ -132,3 +145,23 @@ def test_08_other_engagement_cannot_read_entry(gl_ctx):
                                              "fy_start": "2026-01-01", "fy_end": "2026-12-31"}).json()["id"]
     jid = c.get(f"/api/engagements/{eid}/gl/journals").json()[0]["id"]
     assert c.get(f"/api/engagements/{other}/gl/journals/{jid}").status_code == 404
+
+
+def test_09_preparer_cannot_post_own_entry(gl_ctx, approver):
+    """Maker-checker: neither the creator nor anyone who changed the draft may post it."""
+    c, eid = gl_ctx
+    body = {"date": "2026-04-02", "description": "Rent", "lines": [_line("5310", 1000), _line("1120", credit=1000)]}
+    j = c.post(f"/api/engagements/{eid}/gl/journals", json=body).json()
+    assert j["preparers"] == ["admin"]
+    r = c.post(f"/api/engagements/{eid}/gl/journals/{j['id']}/post")
+    assert r.status_code == 403 and "Segregation of duties" in r.json()["detail"]
+    assert c.get(f"/api/engagements/{eid}/gl/journals/{j['id']}").json()["status"] == "draft"
+    # the approver changes the draft, so the approver becomes a preparer too and can no longer post it
+    body["lines"][0]["debit"] = body["lines"][1]["credit"] = 1200
+    assert approver.put(f"/api/engagements/{eid}/gl/journals/{j['id']}", json=body).status_code == 200
+    assert approver.get(f"/api/engagements/{eid}/gl/journals/{j['id']}").json()["preparers"] == ["admin", "gl_approver"]
+    assert approver.post(f"/api/engagements/{eid}/gl/journals/{j['id']}/post").status_code == 403
+    assert c.post(f"/api/engagements/{eid}/gl/journals/{j['id']}/post").status_code == 403
+    # a draft the approver did not touch is posted by the approver
+    k = c.post(f"/api/engagements/{eid}/gl/journals", json={**body, "description": "Utilities"}).json()
+    assert approver.post(f"/api/engagements/{eid}/gl/journals/{k['id']}/post").json()["posted_by"] == "gl_approver"

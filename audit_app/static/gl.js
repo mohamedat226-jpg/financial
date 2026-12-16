@@ -122,11 +122,14 @@ async function glViewJournal(main, jid) {
     ["glCreatedBy", esc(j.created_by)], ["glSource", t("glSourceManual")]];
   if (j.status === "posted") meta.push(["glPostedBy", `${esc(j.posted_by)} · <span class="num-iso">${esc((j.posted_at || "").slice(0, 10))}</span>`]);
   const balanced = Math.abs(j.total_debit - j.total_credit) < 0.005;
+  const isPreparer = (j.preparers || []).includes(S.user.username);   // maker-checker: the server refuses it too
+  const canPost = j.status === "draft" && !locked && can.approve && !isPreparer;
   main.innerHTML = `<p><a href="#e/${S.eid}/gl/journals">← ${t("glBack")}</a></p>
     <div class="gl-head"><div><p class="gl-sub">${t("glEntry")} ${glNum(j.number, 0)}</p><h1 dir="auto">${esc(j.description)}</h1></div>
       <div class="gl-actions">${glBadge(j.status)}
       ${j.status === "draft" && !locked && can.edit ? `<a class="gl-btn" href="#e/${S.eid}/gl/journals/${j.id}/edit">${t("glEdit")}</a>` : ""}
-      ${j.status === "draft" && !locked && can.approve ? `<button class="gl-btn primary" type="button" id="glPost">${t("glPost")}</button>` : ""}</div></div>
+      ${canPost ? `<button class="gl-btn primary" type="button" id="glPost">${t("glPost")}</button>` : ""}</div></div>
+    ${j.status === "draft" && !locked && can.approve && isPreparer ? `<p class="gl-help" role="note">${t("glSodNote")}</p>` : ""}
     <dl class="gl-meta">${meta.map(([k, v]) => `<div class="gl-meta-card"><dt>${t(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>
     <section class="gl-panel gl-table-panel"><table class="gl-table"><caption><h2>${t("glLines")}</h2></caption>
       <thead><tr><th scope="col">${t("glAccount")}</th><th scope="col">${t("glDescription")}</th><th scope="col" class="amt">${t("glDebit")}</th><th scope="col" class="amt">${t("glCredit")}</th></tr></thead>
