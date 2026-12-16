@@ -1,6 +1,6 @@
 # Components — Masar ERP replica
 
-Source: `replica/recon.md` (one screen, S01). States marked *(spec)* were not seen in the screenshot
+Source: `replica/recon.md` (S01, S01b, S02). States marked *(spec)* were not seen in the screenshot
 and come from convention. All components are RTL-first: use logical properties (`margin-inline-start`,
 `padding-inline`, `inset-inline-end`), never left/right. Icons come from Lucide (ISC licence); the
 original logo and the gold dot artwork are not reused.
@@ -20,7 +20,7 @@ Sidebar
             divider 1px sidebar-border, scrollable nav, footer (user label xs sidebar-muted, user name md on-sidebar, sign-out item)
   tokens    bg sidebar, padding-inline 16, group gap 24
   a11y      nav list is <ul>; the scroll region keeps keyboard focus visible (scroll-into-view on focus)
-  used on   S01
+  used on   S01, S02
 ```
 
 ```
@@ -34,8 +34,8 @@ NavGroupLabel
 NavItem
   variants  default, active
   sizes     height 44, padding-inline 16, gap 12, icon 20
-  states    default (sidebar-text, icon sidebar-icon), hover (bg sidebar-active at 60%) (spec),
-            active (bg sidebar-active, text on-sidebar, icon accent, radius md), focus-visible (2px ring on-sidebar, offset 2) (spec),
+  states    default (sidebar-text, icon sidebar-icon), hover (bg sidebar-hover, measured S02),
+            active (bg sidebar-active, text on-sidebar, icon accent, radius md; measured S01, S02), focus-visible (2px ring on-sidebar, offset 2) (spec),
             disabled (opacity 0.5, not focusable) (spec)
   tokens    font md/500, radius md, motion fast
   a11y      real <a href>; active item carries aria-current="page"; icon aria-hidden
@@ -51,14 +51,14 @@ TopBar
 
 ```
 Button
-  variants  outline (seen: language switch), primary (spec: bg text, text surface), ghost (spec)
+  variants  outline (seen: language switch, upload), primary (seen S02: bg primary, text on-primary), ghost (spec)
   sizes     sm 32, md 40, lg 48
   states    default (bg surface, 1px border-input, text text), hover (bg surface-warm) (spec),
             active (bg surface-warm-top) (spec), focus-visible (2px ring focus, offset 2) (spec),
             disabled (opacity 0.5, cursor not-allowed) (spec), loading (spinner replaces icon, label kept, aria-busy) (spec)
   tokens    radius md, font sm/500, gap 8, padding-inline 12
   a11y      real <button type="button">; the language switch has lang="en" on its label and announces the target language
-  used on   S01
+  used on   S01, S02
 ```
 
 ```
@@ -130,4 +130,62 @@ BarChart
   a11y      colour is never the only key: legend with labels, values in a data table alternative (visually hidden or toggle)
   note      gold fill is 2.44:1 on white; bars meet WCAG 1.4.11 only because values are also given as text
   used on   S01 (partly visible)
+```
+
+```
+StatusBadge
+  variants  info (seen S02 "posted"); draft, void, error (spec: surface-muted/text-muted, surface-muted/text, danger tint)
+  sizes     height 24, padding-inline 10, font xs/500
+  tokens    bg info-bg, 1px info-border, text info, radius full
+  a11y      plain text, not colour alone; if it changes live, announce via aria-live="polite"
+  used on   S02
+```
+
+```
+MetaCard
+  parts     label xs text-muted, value md/600 text; empty value shown as "—" with aria-label "غير محدد"
+  sizes     min-height 92, padding 20 24
+  tokens    bg surface, 1px border, radius lg, shadow sm
+  layout    4-column grid, gap 16; 2 columns below 1024; 1 below 640 (spec)
+  a11y      <dl> per card or one <dl> for the row
+  used on   S02 (×4)
+```
+
+```
+DataTable
+  parts     panel title; header row; body rows; totals row
+  sizes     header 48, row 56, cell padding-inline 20
+  tokens    header bg surface-muted, header text sm text-muted; body text md text; row divider 1px border;
+            totals row bg surface-muted, font 600; account code text-muted tabular-nums before the name
+  numbers   two decimals, tabular-nums, isolated LTR; empty amount "—"; debit and credit in separate columns;
+            totals must balance (Σ debit = Σ credit) — show a danger StatusBadge if not (spec)
+  states    default, row hover (bg bg) (spec), loading (skeleton rows) (spec), empty (one row, text-muted message) (spec)
+  a11y      real <table> with <caption> (can be the panel title), <th scope="col">, totals in <tfoot>;
+            amount columns aligned to the inline-end; empty cells read "لا يوجد" to screen readers
+  used on   S02
+```
+
+```
+Textarea
+  sizes     min-height 96, padding 12 16, resize vertical
+  states    default (bg surface, 1px border-input), focus-visible (2px ring focus) (spec), error (border danger + message) (spec),
+            disabled (spec)
+  tokens    radius md, font md/24, placeholder text-muted
+  a11y      <label for> (visible panel title can serve via aria-labelledby); help text linked with aria-describedby
+  used on   S02 (entry explanation)
+```
+
+```
+FileUpload
+  parts     help text sm text-muted; outline Button with upload icon; file list (spec: name, size, remove IconButton)
+  states    idle, dragging (border 2px dashed accent-strong) (spec), uploading (progress + aria-busy) (spec),
+            error (danger message: type/size) (spec)
+  a11y      the button triggers a real <input type="file" accept="application/pdf,image/*">; drop zone is an enhancement only
+  used on   S02 (attachments)
+```
+
+```
+PanelTitleIcon
+  tokens    icon 20, color accent (decorative, aria-hidden); never the only signal of meaning
+  used on   S02
 ```

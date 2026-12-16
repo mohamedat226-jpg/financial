@@ -6,6 +6,7 @@ module.exports = {
     "surface": "var(--color-surface)",
     "surface-warm": "var(--color-surface-warm)",
     "surface-warm-top": "var(--color-surface-warm-top)",
+    "surface-muted": "var(--color-surface-muted)",
     "border": "var(--color-border)",
     "border-input": "var(--color-border-input)",
     "text": "var(--color-text)",
@@ -14,9 +15,12 @@ module.exports = {
     "accent": "var(--color-accent)",
     "accent-strong": "var(--color-accent-strong)",
     "on-accent": "var(--color-on-accent)",
+    "primary": "var(--color-primary)",
+    "on-primary": "var(--color-on-primary)",
     "focus": "var(--color-focus)",
     "sidebar": "var(--color-sidebar)",
     "sidebar-active": "var(--color-sidebar-active)",
+    "sidebar-hover": "var(--color-sidebar-hover)",
     "sidebar-border": "var(--color-sidebar-border)",
     "sidebar-text": "var(--color-sidebar-text)",
     "sidebar-muted": "var(--color-sidebar-muted)",
@@ -24,7 +28,10 @@ module.exports = {
     "on-sidebar": "var(--color-on-sidebar)",
     "danger": "var(--color-danger)",
     "success": "var(--color-success)",
-    "warning": "var(--color-warning)"
+    "warning": "var(--color-warning)",
+    "info": "var(--color-info)",
+    "info-bg": "var(--color-info-bg)",
+    "info-border": "var(--color-info-border)"
   },
   "fontFamily": {
     "sans": [

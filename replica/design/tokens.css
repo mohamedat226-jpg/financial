@@ -4,6 +4,7 @@
   --color-surface: #ffffff;
   --color-surface-warm: #f4f1e8;
   --color-surface-warm-top: #f0eadb;
+  --color-surface-muted: #f7f6f4;
   --color-border: #e4e7eb;
   --color-border-input: #7f8a9b;
   --color-text: #0f233d;
@@ -12,9 +13,12 @@
   --color-accent: #c09d59;
   --color-accent-strong: #9a7a3c;
   --color-on-accent: #0f233d;
+  --color-primary: #0f233d;
+  --color-on-primary: #f9f6f1;
   --color-focus: #0f233d;
   --color-sidebar: #0d1e35;
   --color-sidebar-active: #26354a;
+  --color-sidebar-hover: #19293f;
   --color-sidebar-border: #26354a;
   --color-sidebar-text: #b4bac4;
   --color-sidebar-muted: #8792a3;
@@ -23,6 +27,9 @@
   --color-danger: #b42318;
   --color-success: #16794a;
   --color-warning: #8a5a00;
+  --color-info: #1d4ed8;
+  --color-info-bg: #eff6ff;
+  --color-info-border: #bfdbfe;
   --font-sans: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", monospace;
   --text-xs: 12px;

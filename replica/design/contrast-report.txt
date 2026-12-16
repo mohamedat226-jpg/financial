@@ -22,5 +22,12 @@ PASS  on-sidebar     on sidebar      16.74:1  (needs 3.0:1, ui)
 PASS  danger         on surface       6.57:1  (needs 4.5:1, body)
 PASS  success        on surface       5.43:1  (needs 4.5:1, body)
 PASS  warning        on surface       5.93:1  (needs 4.5:1, body)
+PASS  on-primary     on primary      14.67:1  (needs 4.5:1, body)
+PASS  info           on info-bg       6.16:1  (needs 4.5:1, body)
+PASS  text           on surface-muted 14.64:1  (needs 4.5:1, body)
+PASS  text-muted     on surface-muted  5.16:1  (needs 4.5:1, body)
+PASS  on-sidebar     on sidebar-hover 14.68:1  (needs 4.5:1, body)
+PASS  sidebar-text   on sidebar-hover  7.52:1  (needs 4.5:1, body)
+PASS  focus          on surface-muted 14.64:1  (needs 3.0:1, ui)
 
-24/24 pairs pass AA
+31/31 pairs pass AA
