@@ -43,7 +43,8 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
   entry or changed its draft. There is no exemption for admin.
 - A posted entry is corrected only by a reversing entry (a draft that swaps debits and credits and must itself be posted).
 - Reports (trial balance, general ledger, income statement, balance sheet, VAT summary, dashboard) use posted entries only.
-  No year-end closing entries exist yet: earlier years' profit appears on its own balance-sheet line.
+  Closing entries (source `closing`) are left out of the income statement and dashboard; the balance sheet leaves out a
+  closing entry dated inside the fiscal year it reports, so that year's profit stays on its own line.
 - The VAT summary is a ledger figure, not the ZATCA return. Never present it as the return.
 - Every UI string needs `en` and `ar` entries in `erp_app/static/i18n.js` (checked by `tests/test_erp_ui.py`).
 - Sales and purchases (`trade.py`, UI in `static/trade.js`): customers, suppliers, invoices, credit notes, receipts and payments
@@ -56,6 +57,12 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
   user with the `post` permission approves it, and approval writes a posted entry swapping the original lines (source
   `receipt_void`/`payment_void`). From the void date its allocations stop counting. New columns on existing tables are added in
   `db._add_columns` (never by dropping or recreating a table).
+- Year-end closing (`closing.py`, route `closing`): one user requests (`edit`), a different user with `post` approves. Approval
+  re-checks the blockers (year not ended, earlier year still open, gap after the last closed year, draft entries/invoices/
+  receipts/payments, pending voids, unbalanced ledger) and writes one posted entry dated the year end that zeroes every revenue
+  and expense account into the chosen equity account (default 3210). From then on no entry, document or void may be dated on or
+  before the closed year end (`ledger.check_open`). A closed year is never reopened. Statutory reserve, zakat and dividends are
+  not booked automatically.
 
 ## Commands
 - Install: `pip install -r requirements.txt`
@@ -67,6 +74,6 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
 - Full integration: `python -m pytest tests/test_e2e.py -v`
 - General ledger: `python -m pytest tests/test_gl.py -v`
 - Masar ERP: run `ERP_ADMIN_PASSWORD='…' python -m uvicorn erp_app.api:app --port 8001` (or `./run_erp.sh`);
-  tests `python -m pytest tests/test_erp.py tests/test_erp_trade.py tests/test_erp_ui.py -v`
+  tests `python -m pytest tests/test_erp.py tests/test_erp_trade.py tests/test_erp_closing.py tests/test_erp_ui.py -v`
 - CI: `.github/workflows/ci.yml` runs the suite on Python 3.11 and 3.13 for every pull request and push to `main`,
   with OpenCV and LibreOffice installed so the QR and Excel recalculation tests cannot silently skip.

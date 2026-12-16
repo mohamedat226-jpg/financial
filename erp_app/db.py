@@ -175,6 +175,21 @@ CREATE TABLE IF NOT EXISTS allocations (
   amount REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_alloc_inv ON allocations(invoice_id);
+CREATE TABLE IF NOT EXISTS fiscal_closes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fy_start TEXT NOT NULL,
+  fy_end TEXT NOT NULL,
+  equity_account TEXT NOT NULL REFERENCES accounts(code),
+  status TEXT NOT NULL CHECK (status IN ('requested','closed','cancelled')),
+  net_profit REAL,
+  journal_id INTEGER REFERENCES journals(id),
+  requested_by TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  approved_by TEXT,
+  approved_at TEXT,
+  cancelled_by TEXT,
+  cancelled_at TEXT
+);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL,

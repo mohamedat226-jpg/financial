@@ -41,6 +41,7 @@ const ICONS = {
   cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01"/><path d="M18 12h.01"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   truck: '<path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/>',
 };
@@ -122,7 +123,7 @@ function viewLogin() {
 /* --------------------------------------------------------------------------------------------- shell */
 const NAV = [
   ["navOverview", [["dashboard", "dashboard", "grid"]]],
-  ["navAccounting", [["accounts", "accounts", "tree"], ["journals", "journals", "book"]]],
+  ["navAccounting", [["accounts", "accounts", "tree"], ["journals", "journals", "book"], ["closing", "yearEndClosing", "lock"]]],
   ["navTrade", [["sales", "salesInvoices", "receipt"], ["purchases", "purchaseInvoices", "cart"], ["payments", "receiptsPayments", "cash"],
     ["customers", "customers", "person"], ["suppliers", "suppliers", "truck"]]],
   ["navReports", [["ledger", "generalLedger", "ledger"], ["trial-balance", "trialBalance", "scale"], ["income", "incomeStatement", "chart"],
@@ -196,6 +197,7 @@ async function route() {
     else if (section === "balance-sheet") await viewBalance(main);
     else if (section === "vat") await viewVat(main);
     else if (section === "settings") await viewSettings(main);
+    else if (section === "closing") await viewClosing(main);
     else if (section === "users" && S.user.permissions.manage_users) await viewUsers(main);
     else if ((await routeTrade(section, p, main)) === false) await viewDashboard(main);
   } catch (e) { main.innerHTML = `<p class="err" role="alert">${esc(e.message)}</p>`; }
@@ -470,10 +472,12 @@ async function viewLedger(main, code) {
 }
 
 async function viewTrial(main) {
-  const r = range(), d = await api("GET", `/api/reports/trial-balance?start=${r.start}&end=${r.end}`);
+  const r = range(), pre = S.tbBeforeClosing === true;
+  const d = await api("GET", `/api/reports/trial-balance?start=${r.start}&end=${r.end}${pre ? "&before_closing=true" : ""}`);
   const cols = ["opening_debit", "opening_credit", "debit", "credit", "closing_debit", "closing_credit"];
   const cell = (v) => `<td class="amt">${v ? num(v) : dash()}</td>`;
   main.innerHTML = `${head(t("trialBalance"), t("trialSub"), rangeForm(r))}${rangeErr}${basis(d.from, d.to)}
+    <label class="check"><input type="checkbox" id="tbPre" ${pre ? "checked" : ""}> ${t("beforeClosing")}</label>
     ${d.balanced ? "" : `<p class="err" role="alert">${t("tbNotBalanced")}</p>`}
     <section class="panel table-panel"><table class="table tb"><caption class="sr-only">${t("trialBalance")}</caption>
       <thead><tr><th scope="col" rowspan="2">${t("account")}</th><th scope="colgroup" colspan="2" class="amt">${t("opening")}</th><th scope="colgroup" colspan="2" class="amt">${t("movement")}</th><th scope="colgroup" colspan="2" class="amt">${t("closing")}</th></tr>
@@ -482,6 +486,7 @@ async function viewTrial(main) {
         : `<tr><td colspan="7" class="empty">${t("noPosted")}</td></tr>`}</tbody>
       <tfoot><tr><td>${t("total")}</td>${cols.map((k) => `<td class="amt">${num(d.totals[k])}</td>`).join("")}</tr></tfoot></table></section>`;
   bindRange(() => route());
+  $("#tbPre").addEventListener("change", (e) => { S.tbBeforeClosing = e.target.checked; route(); });
 }
 
 const stmtRows = (rows) => rows.map((x) => `<tr><td><span class="code">${iso(x.code)}</span> ${esc(acctName(x))}</td><td class="amt">${num(x.amount)}</td></tr>`).join("");
@@ -538,6 +543,67 @@ async function viewVat(main) {
       <tbody>${d.accounts.length ? d.accounts.map((x) => `<tr><td><a href="#/ledger/${encodeURIComponent(x.code)}"><span class="code">${iso(x.code)}</span></a> ${esc(acctName(x))}</td>
         <td>${t("sub_" + x.subtype)}</td><td class="amt">${num(x.amount)}</td></tr>`).join("") : `<tr><td colspan="3" class="empty">${t("noMovement")}</td></tr>`}</tbody></table></section>`;
   bindRange(() => route());
+}
+
+/* ---------------------------------------------------------------------------------- year-end closing */
+async function viewClosing(main) {
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  const qs = ["fy_start", "fy_end", "equity_account"].filter((k) => q.get(k)).map((k) => `${k}=${encodeURIComponent(q.get(k))}`).join("&");
+  const [pv, hist] = await Promise.all([api("GET", "/api/closing" + (qs ? "?" + qs : "")), api("GET", "/api/closing/history")]);
+  const can = S.user.permissions, pending = pv.pending;
+  const mine = pending && pending.requested_by === S.user.username;
+  const blocker = (b) => {
+    const link = { draft_entries: "#/journals?status=draft", draft_invoices: "#/sales?status=draft", draft_payments: "#/payments", pending_voids: "#/payments" }[b.code];
+    const text = tf("blk_" + b.code, { n: b.count ?? "", d: `<span class="num">${esc(b.date || "")}</span>`, a: b.amount !== undefined ? fmt(b.amount) : "" });
+    return `<li>${text}${link ? ` · <a href="${link}">${t("open")}</a>` : ""}</li>`;
+  };
+  const canRequest = can.edit && !pending && pv.blockers.length === 0 && pv.equity_ok;
+  main.innerHTML = `${head(t("yearEndClosing"), t("closingSub"))}
+    ${pv.locked_until ? `<p class="note">${tf("lockedUntil", { d: `<span class="num">${esc(pv.locked_until)}</span>` })}</p>` : ""}
+    ${pending ? `<section class="panel" aria-labelledby="cl-p"><h2 id="cl-p">${t("closingPending")}</h2>
+        <p>${tf("closingPendingLine", { user: esc(pending.requested_by), from: `<span class="num">${esc(pending.fy_start)}</span>`, to: `<span class="num">${esc(pending.fy_end)}</span>`, acct: `<span class="num">${esc(pending.equity_account)}</span>` })}</p>
+        ${mine && can.post ? `<p class="note" role="note">${t("closingSodNote")}</p>` : ""}
+        <div class="actions">${can.post && !mine ? `<button class="btn primary" type="button" id="clOk">${t("approveClosing")}</button>` : ""}
+          ${can.edit ? `<button class="btn" type="button" id="clNo">${t("withdrawClosing")}</button>` : ""}</div></section>` : ""}
+    <section class="panel" aria-labelledby="cl-y"><h2 id="cl-y">${t("yearToClose")}</h2>
+      <form id="clForm" class="form-grid" novalidate>
+        <div class="field"><label for="clS">${t("fyStart")}</label><input id="clS" type="date" required value="${esc(pv.fy_start)}"></div>
+        <div class="field"><label for="clE">${t("fyEnd")}</label><input id="clE" type="date" required value="${esc(pv.fy_end)}"></div>
+        <div class="field"><label for="clEq">${t("retainedAccount")}</label><select id="clEq">${pv.equity_accounts.map((a) => `<option value="${esc(a.code)}" ${a.code === pv.equity_account ? "selected" : ""}>${esc(a.code)} · ${esc(acctName(a))}</option>`).join("")}</select></div>
+        <div class="field end"><button class="btn" type="submit">${t("apply")}</button></div></form>
+      ${pv.blockers.length ? `<h3>${t("closingChecks")}</h3><ul class="checks">${pv.blockers.map(blocker).join("")}</ul>` : `<p><span class="badge">${t("readyToClose")}</span></p>`}
+      ${pv.equity_accounts.length ? "" : `<p class="err" role="alert">${t("noEquityAccount")}</p>`}</section>
+    <section class="panel table-panel"><table class="table"><caption><h2>${t("closingEntryPreview")}</h2></caption>
+      <thead><tr><th scope="col">${t("account")}</th><th scope="col" class="amt">${t("debit")}</th><th scope="col" class="amt">${t("credit")}</th></tr></thead>
+      <tbody>${pv.lines.length ? pv.lines.map((l) => `<tr><td><span class="code">${iso(l.account_code)}</span> ${esc(acctName(l))}</td>
+        <td class="amt">${l.debit ? num(l.debit) : dash()}</td><td class="amt">${l.credit ? num(l.credit) : dash()}</td></tr>`).join("") : `<tr><td colspan="3" class="empty">${t("nothingToClose")}</td></tr>`}</tbody>
+      <tfoot><tr class="sum"><th scope="row">${t("revenue")}</th><td class="amt" colspan="2">${num(pv.revenue)}</td></tr>
+        <tr class="sum"><th scope="row">${t("expenses")}</th><td class="amt" colspan="2">${num(pv.expenses)}</td></tr>
+        <tr class="grand"><th scope="row">${t(pv.net_profit < 0 ? "netLoss" : "netProfit")}</th><td class="amt" colspan="2">${num(pv.net_profit)}</td></tr></tfoot></table></section>
+    <p class="help">${t("closingHelp")}</p>
+    ${can.edit ? `<div class="actions"><button class="btn primary" type="button" id="clReq" ${canRequest ? "" : "disabled"}>${t("requestClosing")}</button></div>` : ""}
+    <section class="panel table-panel"><table class="table"><caption><h2>${t("closedYears")}</h2></caption>
+      <thead><tr><th scope="col">${t("period")}</th><th scope="col">${t("status")}</th><th scope="col" class="amt">${t("netProfit")}</th><th scope="col">${t("requestedBy")}</th><th scope="col">${t("approvedBy")}</th><th scope="col">${t("journalEntry")}</th></tr></thead>
+      <tbody>${hist.length ? hist.map((h) => `<tr><td>${iso(h.fy_start)} – ${iso(h.fy_end)}</td><td>${t("cl_" + h.status)}</td><td class="amt">${h.net_profit === null ? dash() : num(h.net_profit)}</td>
+        <td>${esc(h.requested_by)}</td><td>${h.approved_by ? esc(h.approved_by) : dash()}</td><td>${h.journal_id ? `<a href="#/journals/${h.journal_id}">${num(h.journal_number, 0)}</a>` : dash()}</td></tr>`).join("")
+        : `<tr><td colspan="6" class="empty">${t("noClosings")}</td></tr>`}</tbody></table></section>`;
+  $("#clForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    history.replaceState(null, "", `#/closing?fy_start=${$("#clS").value}&fy_end=${$("#clE").value}&equity_account=${encodeURIComponent($("#clEq").value)}`);
+    route();
+  });
+  const req = $("#clReq");
+  if (req) req.addEventListener("click", wrap(async () => {
+    await api("POST", "/api/closing", { fy_start: pv.fy_start, fy_end: pv.fy_end, equity_account: $("#clEq").value }); toast(t("closingRequested")); route();
+  }));
+  const ok = $("#clOk");
+  if (ok) ok.addEventListener("click", wrap(async () => {
+    if (!confirm(t("closingConfirm"))) return;
+    await api("POST", `/api/closing/${pending.id}/approve`); S.company = await api("GET", "/api/company"); S.range = null;
+    toast(t("yearClosed")); history.replaceState(null, "", "#/closing"); route();   // same address: render again by hand
+  }));
+  const no = $("#clNo");
+  if (no) no.addEventListener("click", wrap(async () => { await api("DELETE", `/api/closing/${pending.id}`); toast(t("closingWithdrawn")); route(); }));
 }
 
 /* ------------------------------------------------------------------------------------------- admin */

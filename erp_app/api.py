@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, db, ledger, security, trade
+from . import closing, config, db, ledger, security, trade
 from .security import current_user, require
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -558,8 +558,8 @@ def dashboard(start: date | None = None, end: date | None = None, user=Depends(c
 
 
 @app.get("/api/reports/trial-balance")
-def trial_balance(start: date | None = None, end: date | None = None, user=Depends(current_user)):
-    return _call(ledger.trial_balance, *_period(start, end))
+def trial_balance(start: date | None = None, end: date | None = None, before_closing: bool = False, user=Depends(current_user)):
+    return _call(ledger.trial_balance, *_period(start, end), before_closing)
 
 
 @app.get("/api/reports/ledger")
@@ -575,8 +575,10 @@ def income_statement(start: date | None = None, end: date | None = None, user=De
 @app.get("/api/reports/balance-sheet")
 def balance_sheet(as_of: date | None = None, user=Depends(current_user)):
     c = _company()
-    fy_start = date.fromisoformat(c["fy_start"]) if c["fy_start"] else None
-    return ledger.balance_sheet(as_of or _period(None, None)[1], fy_start)
+    as_of = as_of or _period(None, None)[1]
+    closed = closing.fy_containing(as_of)          # a date in a closed year shows that year's profit on its own line
+    fy_start = date.fromisoformat(closed) if closed else date.fromisoformat(c["fy_start"]) if c["fy_start"] else None
+    return ledger.balance_sheet(as_of, fy_start)
 
 
 @app.get("/api/reports/vat")
@@ -587,6 +589,48 @@ def vat(start: date | None = None, end: date | None = None, user=Depends(current
 @app.get("/api/reports/aging")
 def aging(kind: str = "customer", as_of: date | None = None, user=Depends(current_user)):
     return _call(trade.aging, kind, as_of or date.today())
+
+
+# -------------------------------------------------------------------------------------- year-end closing
+class CloseIn(BaseModel):
+    fy_start: date
+    fy_end: date
+    equity_account: str
+
+
+@app.get("/api/closing")
+def closing_preview(fy_start: date | None = None, fy_end: date | None = None, equity_account: str | None = None,
+                    user=Depends(current_user)):
+    s, e = _period(fy_start, fy_end)
+    return closing.preview(s, e, equity_account)
+
+
+@app.get("/api/closing/history")
+def closing_history(user=Depends(current_user)):
+    return closing.history()
+
+
+@app.post("/api/closing")
+def closing_request(body: CloseIn, user=Depends(require("edit"))):
+    cid = _call(closing.request, body.fy_start, body.fy_end, body.equity_account, user["username"])
+    return db.q1("SELECT * FROM fiscal_closes WHERE id=?", (cid,))
+
+
+@app.post("/api/closing/{cid}/approve")
+def closing_approve(cid: int, user=Depends(require("post"))):
+    f = db.q1("SELECT * FROM fiscal_closes WHERE id=?", (cid,))
+    if not f:
+        raise HTTPException(404, "Not found")
+    if f["status"] == "requested" and f["requested_by"] == user["username"]:
+        raise HTTPException(403, ledger.SOD_MESSAGE)
+    _call(closing.approve, cid, user["username"])
+    return db.q1("SELECT * FROM fiscal_closes WHERE id=?", (cid,))
+
+
+@app.delete("/api/closing/{cid}")
+def closing_cancel(cid: int, user=Depends(require("edit"))):
+    _call(closing.cancel, cid, user["username"])
+    return db.q1("SELECT * FROM fiscal_closes WHERE id=?", (cid,))
 
 
 # ----------------------------------------------------------------------------------------- static

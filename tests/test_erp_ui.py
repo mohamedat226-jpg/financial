@@ -24,7 +24,7 @@ EN, AR = set(_KEYS["en"]), set(_KEYS["ar"])
 DYNAMIC = {
     "st_": ("draft", "posted"),
     "src_": ("manual", "reversal", "sales_invoice", "sales_credit", "purchase_invoice", "purchase_credit", "receipt", "payment",
-             "receipt_void", "payment_void"),
+             "receipt_void", "payment_void", "closing"),
     "role_": ("viewer", "accountant", "financial_manager", "admin"),
     "type_": ("asset", "liability", "equity", "revenue", "expense"),
     "sub_": ("cash", "receivable", "payable", "inventory", "vat_input", "vat_output", "cost_of_sales"),
@@ -32,6 +32,9 @@ DYNAMIC = {
     "dt_": ("sales", "sales_credit", "purchase", "purchase_credit", "receipt", "payment", "receipt_void", "payment_void"),
     "new_": ("sales", "sales_credit", "purchase", "purchase_credit", "receipt", "payment"),
     "vat_": ("S", "Z", "E"), "pay_": ("paid", "partial", "unpaid"),
+    "blk_": ("range", "not_ended", "already_closed", "gap", "prior_open", "draft_entries", "draft_invoices", "draft_payments",
+             "pending_voids", "unbalanced"),
+    "cl_": ("requested", "closed", "cancelled"),
     "ag_": ("current", "d1_30", "d31_60", "d61_90", "d90_plus", "unallocated", "total"),
 }
 
@@ -47,7 +50,7 @@ def test_every_literal_key_is_translated():
     used |= {k for k in re.findall(r"\"([a-zA-Z]+)\"", " ".join(re.findall(r"const NAV = \[(.*?)\];", JS, re.S))) if k not in
              {"dashboard", "accounts", "journals", "ledger", "income", "vat", "settings", "users", "grid", "tree", "book", "scale",
               "chart", "sheet", "percent", "building", "manage_users", "sales", "purchases", "payments", "suppliers", "aging",
-              "receipt", "cart", "cash", "person", "truck", "clock"}} | {"dashboard", "accounts", "journals", "users", "suppliers"}
+              "receipt", "cart", "cash", "person", "truck", "clock", "closing", "lock"}} | {"dashboard", "accounts", "journals", "users", "suppliers"}
     # keys picked with a ternary, e.g. t(side === "sales" ? "salesInvoices" : "purchaseInvoices")
     used |= set(re.findall(r"\bt\([^()]*?\? \"([A-Za-z]+)\" : \"[A-Za-z]+\"\)", JS))
     used |= set(re.findall(r"\bt\([^()]*?\? \"[A-Za-z]+\" : \"([A-Za-z]+)\"\)", JS))

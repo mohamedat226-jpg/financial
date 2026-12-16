@@ -121,6 +121,7 @@ def _clean_invoice(doc_type: str, d: dict) -> dict:
     due = due if isinstance(due, date) else date.fromisoformat(str(due))
     if due < dt:
         raise LedgerError("The due date cannot be before the document date")
+    ledger.check_open(dt)
     supplier_ref = (d.get("supplier_ref") or "").strip() or None
     if doc_type.startswith("purchase") and not supplier_ref:
         raise LedgerError("Enter the supplier's document number")
@@ -329,6 +330,7 @@ def _clean_payment(kind: str, d: dict, exclude_id: int | None = None) -> dict:
     if not p or p["kind"] != pkind:
         raise LedgerError(f"Choose a {pkind}")
     dt = d["date"] if isinstance(d["date"], date) else date.fromisoformat(str(d["date"]))
+    ledger.check_open(dt)
     amount = r2(float(d.get("amount") or 0))
     if amount <= 0:
         raise LedgerError("The amount must be above zero")
@@ -475,6 +477,7 @@ def request_void(pid: int, d: date, reason: str, user: str) -> None:
         raise LedgerError("Give the reason for the void")
     if d.isoformat() < pm["date"]:
         raise LedgerError("The void date cannot be before the document date")
+    ledger.check_open(d)
     with db.tx() as c:
         c.execute("UPDATE payments SET void_date=?, void_reason=?, void_requested_by=?, void_requested_at=? WHERE id=? "
                   "AND void_requested_by IS NULL", (d.isoformat(), reason[:1000], user, db.now(), pid))

@@ -129,11 +129,25 @@ def _insert_lines(c, jid: int, clean: list[dict]) -> None:
                   [(jid, x["line_no"], x["account_code"], x["description"], x["debit"], x["credit"]) for x in clean])
 
 
+def locked_until() -> str | None:
+    """Last day of the latest closed financial year: nothing may be dated on or before it."""
+    r = db.q1("SELECT MAX(fy_end) d FROM fiscal_closes WHERE status='closed'")
+    return r["d"] if r else None
+
+
+def check_open(d: date | str) -> None:
+    iso = d if isinstance(d, str) else d.isoformat()
+    lock = locked_until()
+    if lock and iso <= lock:
+        raise LedgerError(f"The financial year is closed up to {lock}; use a date after it")
+
+
 def create_journal(d: date, description: str, reference: str | None, lines: list[dict], user: str,
                    source: str = "manual", reverses_id: int | None = None) -> int:
     description = description.strip()
     if not description:
         raise LedgerError("A description is required")
+    check_open(d)
     clean = _clean_lines(lines)
     with db.tx() as c:
         nxt = c.execute("SELECT COALESCE(MAX(number),0)+1 FROM journals").fetchone()[0]
@@ -147,7 +161,7 @@ def create_journal(d: date, description: str, reference: str | None, lines: list
 
 
 DOCUMENT_SOURCES = ("sales_invoice", "sales_credit", "purchase_invoice", "purchase_credit", "receipt", "payment",
-                    "receipt_void", "payment_void")
+                    "receipt_void", "payment_void", "closing")
 
 
 def insert_posted_journal(c, d: date, description: str, reference: str | None, clean: list[dict], source: str,
@@ -156,6 +170,8 @@ def insert_posted_journal(c, d: date, description: str, reference: str | None, c
     _clean_lines. The document's preparer is the entry's creator and the approver its poster (never the same user)."""
     if prepared_by == posted_by:
         raise LedgerError(SOD_MESSAGE)
+    if source != "closing":          # the closing entry itself is dated the last day of the year it closes
+        check_open(d)
     nxt = c.execute("SELECT COALESCE(MAX(number),0)+1 FROM journals").fetchone()[0]
     ts = db.now()
     cur = c.execute("INSERT INTO journals(number,date,description,reference,source,status,created_by,created_at,posted_by,posted_at) "
@@ -213,6 +229,7 @@ def update_draft(jid: int, d: date, description: str, reference: str | None, lin
         raise LedgerError("A posted entry cannot be changed")
     if not description.strip():
         raise LedgerError("A description is required")
+    check_open(d)
     clean = _clean_lines(lines)
     old = get_journal(jid)
     with db.tx() as c:
@@ -233,6 +250,7 @@ def post_journal(jid: int, user: str) -> None:
         raise LedgerError(SOD_MESSAGE)
     _clean_lines([dict(x) for x in j["lines"]])   # re-check balance and accounts at posting time
     with db.tx() as c:
+        check_open(j["date"])                       # inside the lock: a year cannot be closed between the check and the post
         c.execute("UPDATE journals SET status='posted', posted_by=?, posted_at=? WHERE id=? AND status='draft'",
                   (user, db.now(), jid))
         db.log(user, "journal", jid, "post", field="status", old="draft", new="posted", c=c)
@@ -249,6 +267,7 @@ def reverse_journal(jid: int, d: date, user: str) -> int:
         raise LedgerError(f"Entry {j['number']} already has a reversing entry ({j['reversed_by']['number']})")
     if d.isoformat() < j["date"]:
         raise LedgerError("The reversal date cannot be before the original entry's date")
+    check_open(d)
     lines = [{"account_code": x["account_code"], "description": x["description"], "debit": x["credit"], "credit": x["debit"]}
              for x in j["lines"]]
     return create_journal(d, f"عكس القيد {j['number']} / Reversal of entry {j['number']}: {j['description']}"[:300], j["reference"], lines, user,
@@ -272,7 +291,7 @@ def _check_range(start: date, end: date) -> tuple[str, str]:
 
 
 def _posted_rows(until: str):
-    return db.q("SELECT j.id, j.number, j.date, j.description AS jdesc, l.line_no, l.account_code, l.description, l.debit, l.credit "
+    return db.q("SELECT j.id, j.number, j.date, j.source, j.description AS jdesc, l.line_no, l.account_code, l.description, l.debit, l.credit "
                 "FROM journal_lines l JOIN journals j ON j.id=l.journal_id WHERE j.status='posted' AND j.date<=? "
                 "ORDER BY j.date, j.number, l.line_no", (until,))
 
@@ -281,12 +300,15 @@ def _acct_row(a: dict, **kw) -> dict:
     return {"code": a["code"], "name": a["name"], "name_ar": a["name_ar"], "type": a["type"], **kw}
 
 
-def trial_balance(start: date, end: date) -> dict:
-    """Opening balance (before start), period movement and closing balance for every account with activity."""
+def trial_balance(start: date, end: date, before_closing: bool = False) -> dict:
+    """Opening balance (before start), period movement and closing balance for every account with activity.
+    before_closing leaves out year-end closing entries dated in the period (the pre-closing trial balance)."""
     s, e = _check_range(start, end)
     acc = {a["code"]: a for a in accounts()}
     agg: dict[str, dict] = defaultdict(lambda: {"open": 0.0, "debit": 0.0, "credit": 0.0})
     for r in _posted_rows(e):
+        if before_closing and r["source"] == "closing" and r["date"] >= s:
+            continue
         x = agg[r["account_code"]]
         if r["date"] < s:
             x["open"] += r["debit"] - r["credit"]
@@ -306,7 +328,7 @@ def trial_balance(start: date, end: date) -> dict:
             for k in ("opening_debit", "opening_credit", "debit", "credit", "closing_debit", "closing_credit"):
                 tot[k] += row[k]
     totals = {k: r2(tot[k]) for k in ("opening_debit", "opening_credit", "debit", "credit", "closing_debit", "closing_credit")}
-    return {"from": s, "to": e, "rows": rows, "totals": totals,
+    return {"from": s, "to": e, "rows": rows, "totals": totals, "before_closing": before_closing,
             "balanced": abs(totals["closing_debit"] - totals["closing_credit"]) < TOL and abs(totals["debit"] - totals["credit"]) < TOL}
 
 
@@ -340,6 +362,8 @@ def income_statement(start: date, end: date) -> dict:
     amt: dict[str, float] = defaultdict(float)
     for r in _posted_rows(e):
         a = acc[r["account_code"]]
+        if r["source"] == "closing":       # closing entries move profit to equity; they are not income or expense
+            continue
         if r["date"] >= s and a["type"] in ("revenue", "expense"):
             amt[a["code"]] += (r["credit"] - r["debit"]) if a["type"] == "revenue" else (r["debit"] - r["credit"])
 
@@ -357,7 +381,8 @@ def income_statement(start: date, end: date) -> dict:
 
 
 def balance_sheet(as_of: date, fy_start: date | None) -> dict:
-    """Balances at as_of. Profit is split into the current financial year (from fy_start) and earlier unclosed profit."""
+    """Balances at as_of. Profit is split into the current financial year (from fy_start) and earlier unclosed profit.
+    A closing entry dated in the current year is left out, so that year's profit shows on its own line, not in equity."""
     e = as_of.isoformat()
     fys = fy_start.isoformat() if fy_start and fy_start <= as_of else None
     acc = {a["code"]: a for a in accounts()}
@@ -366,6 +391,8 @@ def balance_sheet(as_of: date, fy_start: date | None) -> dict:
     for r in _posted_rows(e):
         a = acc[r["account_code"]]
         dr = r["debit"] - r["credit"]
+        if fys and r["source"] == "closing" and r["date"] >= fys:
+            continue
         if a["type"] in ("revenue", "expense"):
             if fys and r["date"] >= fys:
                 profit_current -= dr
@@ -422,7 +449,7 @@ def dashboard(start: date, end: date) -> dict:
         dr = r["debit"] - r["credit"]
         if a["subtype"]:
             bal[a["subtype"]] += dr
-        if r["date"] < s:
+        if r["date"] < s or r["source"] == "closing":
             continue
         period_ids.add(r["id"])
         m = r["date"][:7]
