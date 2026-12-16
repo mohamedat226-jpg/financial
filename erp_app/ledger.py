@@ -146,7 +146,8 @@ def create_journal(d: date, description: str, reference: str | None, lines: list
     return jid
 
 
-DOCUMENT_SOURCES = ("sales_invoice", "sales_credit", "purchase_invoice", "purchase_credit", "receipt", "payment")
+DOCUMENT_SOURCES = ("sales_invoice", "sales_credit", "purchase_invoice", "purchase_credit", "receipt", "payment",
+                    "receipt_void", "payment_void")
 
 
 def insert_posted_journal(c, d: date, description: str, reference: str | None, clean: list[dict], source: str,
@@ -192,7 +193,8 @@ def get_journal(jid: int) -> dict | None:
     j["reversed_by"] = rev
     j["reverses"] = db.q1("SELECT id,number FROM journals WHERE id=?", (j["reverses_id"],)) if j["reverses_id"] else None
     j["document"] = (db.q1("SELECT 'invoice' AS kind, id, doc_type AS type, number FROM invoices WHERE journal_id=?", (jid,))
-                     or db.q1("SELECT 'payment' AS kind, id, kind AS type, number FROM payments WHERE journal_id=?", (jid,)))
+                     or db.q1("SELECT 'payment' AS kind, id, kind AS type, number, (void_journal_id=?) AS is_void FROM payments "
+                            "WHERE journal_id=? OR void_journal_id=?", (jid, jid, jid)))
     return j
 
 

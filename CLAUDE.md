@@ -52,6 +52,10 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
   note, which can never exceed what is still outstanding; an allocation can never exceed an invoice's outstanding amount.
   VAT is per line (S 15 %, Z 0 %, E exempt), rounded half-up to 2 dp; the server recomputes all amounts. The aging report shows the
   control account's ledger balance and flags any difference. These are bookkeeping records, not ZATCA (Fatoora) e-invoices.
+- A posted receipt or payment is never edited or deleted; it is voided. One user requests the void (date and reason), a different
+  user with the `post` permission approves it, and approval writes a posted entry swapping the original lines (source
+  `receipt_void`/`payment_void`). From the void date its allocations stop counting. New columns on existing tables are added in
+  `db._add_columns` (never by dropping or recreating a table).
 
 ## Commands
 - Install: `pip install -r requirements.txt`

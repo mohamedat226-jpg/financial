@@ -8,6 +8,9 @@ Rules:
 - VAT per line: S = standard rate, Z = zero-rated (0 %), E = exempt (0 %, no VAT). Amounts are rounded per line to 2 dp.
 - Receipts and payments are allocated to posted invoices of the same party; an allocation can never exceed what is
   outstanding. Any amount not allocated stays on the party's account as an advance.
+- A posted receipt or payment entered in error is voided, never changed or deleted: one user requests the void (date and
+  reason), a different user with the post permission approves it, and approval writes a posted entry that swaps the original
+  debits and credits. From the void date its allocations no longer count, so the invoices are open again.
 - Customer and supplier balances come from posted documents only. The aging report also shows the control account's
   ledger balance so a difference (for example a manual journal on the control account) is visible.
 """
@@ -216,11 +219,19 @@ def delete_draft_invoice(iid: int, user: str) -> None:
         db.log(user, "invoice", iid, "delete_draft", old={"doc_type": old["doc_type"], "total": old["total"]}, c=c)
 
 
+def _live(as_of: str | None) -> tuple[str, tuple]:
+    """SQL condition (on alias p) for a receipt or payment that counts at as_of: posted by then and not yet voided."""
+    if as_of:
+        return "p.status='posted' AND p.date<=? AND (p.void_journal_id IS NULL OR p.void_date>?)", (as_of, as_of)
+    return "p.status='posted' AND p.void_journal_id IS NULL", ()
+
+
 def _settled(iid: int, as_of: str | None = None) -> float:
-    """Posted allocations and posted credit notes against an invoice (optionally up to a date)."""
-    cond, args = ("AND p.date<=?", (as_of,)) if as_of else ("", ())
+    """Posted allocations of payments that are not voided, and posted credit notes, against an invoice (optionally at a date)."""
+    live, largs = _live(as_of)
+    args = (as_of,) if as_of else ()
     paid = db.q1("SELECT COALESCE(SUM(a.amount),0) s FROM allocations a JOIN payments p ON p.id=a.payment_id "
-                 f"WHERE a.invoice_id=? AND p.status='posted' {cond}", (iid, *args))["s"]
+                 f"WHERE a.invoice_id=? AND {live}", (iid, *largs))["s"]
     cond2 = "AND date<=?" if as_of else ""
     credited = db.q1(f"SELECT COALESCE(SUM(total),0) s FROM invoices WHERE original_id=? AND status='posted' {cond2}", (iid, *args))["s"]
     return r2(paid + credited)
@@ -245,7 +256,8 @@ def get_invoice(iid: int) -> dict | None:
     inv["outstanding"] = outstanding(iid)
     inv["original"] = db.q1("SELECT id, number, doc_type, total FROM invoices WHERE id=?", (inv["original_id"],)) if inv["original_id"] else None
     inv["credit_notes"] = db.q("SELECT id, number, date, total, status FROM invoices WHERE original_id=? ORDER BY id", (iid,))
-    inv["allocations"] = db.q("SELECT a.amount, p.id AS payment_id, p.kind, p.number, p.date, p.status FROM allocations a "
+    inv["allocations"] = db.q("SELECT a.amount, p.id AS payment_id, p.kind, p.number, p.date, p.status, "
+                              "(p.void_journal_id IS NOT NULL) AS voided FROM allocations a "
                               "JOIN payments p ON p.id=a.payment_id WHERE a.invoice_id=? ORDER BY p.date, p.id", (iid,))
     inv["journal_number"] = db.q1("SELECT number FROM journals WHERE id=?", (inv["journal_id"],))["number"] if inv["journal_id"] else None
     return inv
@@ -396,11 +408,16 @@ def get_payment(pid: int) -> dict | None:
         a["prefix"] = DOC[a["doc_type"]][3]
     pm["unallocated"] = r2(pm["amount"] - sum(a["amount"] for a in pm["allocations"]))
     pm["journal_number"] = db.q1("SELECT number FROM journals WHERE id=?", (pm["journal_id"],))["number"] if pm["journal_id"] else None
+    pm["voided"] = pm["void_journal_id"] is not None
+    pm["void_requested"] = pm["void_requested_by"] is not None and not pm["voided"]
+    pm["void_journal_number"] = (db.q1("SELECT number FROM journals WHERE id=?", (pm["void_journal_id"],))["number"]
+                                 if pm["voided"] else None)
     return pm
 
 
 def list_payments(kind: str | None = None, party_id: int | None = None) -> list[dict]:
     sql = ("SELECT pm.id,pm.kind,pm.number,pm.date,pm.amount,pm.reference,pm.status,pm.party_id,p.name AS party_name,"
+           "(pm.void_journal_id IS NOT NULL) AS voided,(pm.void_requested_by IS NOT NULL AND pm.void_journal_id IS NULL) AS void_requested,"
            "p.name_ar AS party_name_ar FROM payments pm JOIN parties p ON p.id=pm.party_id WHERE 1=1")
     args: list = []
     if kind in PAY:
@@ -445,6 +462,58 @@ def post_payment(pid: int, user: str) -> None:
         db.log(user, "payment", pid, "post", field="status", old="draft", new="posted", note=f"{ref} journal {jid}", c=c)
 
 
+def request_void(pid: int, d: date, reason: str, user: str) -> None:
+    pm = get_payment(pid)
+    reason = (reason or "").strip()
+    if pm["status"] != "posted":
+        raise LedgerError("Only a posted receipt or payment is voided; a draft is simply deleted")
+    if pm["voided"]:
+        raise LedgerError("This document is already voided")
+    if pm["void_requested"]:
+        raise LedgerError("A void has already been requested for this document")
+    if len(reason) < 5:
+        raise LedgerError("Give the reason for the void")
+    if d.isoformat() < pm["date"]:
+        raise LedgerError("The void date cannot be before the document date")
+    with db.tx() as c:
+        c.execute("UPDATE payments SET void_date=?, void_reason=?, void_requested_by=?, void_requested_at=? WHERE id=? "
+                  "AND void_requested_by IS NULL", (d.isoformat(), reason[:1000], user, db.now(), pid))
+        db.log(user, "payment", pid, "void_request", new={"date": d.isoformat(), "reason": reason[:1000]}, c=c)
+
+
+def cancel_void_request(pid: int, user: str) -> None:
+    pm = get_payment(pid)
+    if not pm["void_requested"]:
+        raise LedgerError("There is no open void request on this document")
+    with db.tx() as c:
+        c.execute("UPDATE payments SET void_date=NULL, void_reason=NULL, void_requested_by=NULL, void_requested_at=NULL "
+                  "WHERE id=? AND void_journal_id IS NULL", (pid,))
+        db.log(user, "payment", pid, "void_cancel", old={"date": pm["void_date"], "reason": pm["void_reason"],
+                                                         "requested_by": pm["void_requested_by"]}, c=c)
+
+
+def approve_void(pid: int, user: str) -> None:
+    """Write the voiding entry (the original lines with debits and credits swapped), posted, dated the void date."""
+    pm = get_payment(pid)
+    if not pm["void_requested"]:
+        raise LedgerError("There is no open void request on this document")
+    if user == pm["void_requested_by"]:
+        raise LedgerError(ledger.SOD_MESSAGE)
+    lines = db.q("SELECT account_code, description, debit, credit FROM journal_lines WHERE journal_id=? ORDER BY line_no", (pm["journal_id"],))
+    clean = ledger._clean_lines([{"account_code": x["account_code"], "description": x["description"],
+                                  "debit": x["credit"], "credit": x["debit"]} for x in lines])
+    ref = f"{pm['prefix']}-{pm['number']:06d}"
+    with db.tx() as c:
+        jid = ledger.insert_posted_journal(c, date.fromisoformat(pm["void_date"]),
+                                           f"إلغاء {ref} / Void of {ref}: {pm['void_reason']}", ref, clean,
+                                           pm["kind"] + "_void", pm["void_requested_by"], user)
+        cur = c.execute("UPDATE payments SET void_journal_id=?, voided_by=?, voided_at=? WHERE id=? AND void_journal_id IS NULL",
+                        (jid, user, db.now(), pid))
+        if cur.rowcount != 1:
+            raise LedgerError("This document is already voided")
+        db.log(user, "payment", pid, "void", note=f"{ref} void journal {jid}", c=c)
+
+
 # -------------------------------------------------------------------------------- balances and aging
 def balances(kind: str, as_of: str | None = None) -> dict[int, float]:
     """Balance per party from posted documents: invoices less credit notes less receipts/payments (positive = owed)."""
@@ -458,6 +527,10 @@ def balances(kind: str, as_of: str | None = None) -> dict[int, float]:
         bal[r["party_id"]] += r["s"] if r["doc_type"] == inv_t else -r["s"]
     for r in db.q(f"SELECT party_id, SUM(amount) s FROM payments WHERE status='posted' AND kind=? {cond} GROUP BY party_id", (pay_k, *args)):
         bal[r["party_id"]] -= r["s"]
+    vcond = "AND void_date<=?" if as_of else ""
+    for r in db.q(f"SELECT party_id, SUM(amount) s FROM payments WHERE void_journal_id IS NOT NULL AND kind=? {vcond} GROUP BY party_id",
+                  (pay_k, *args)):
+        bal[r["party_id"]] += r["s"]
     return {k: r2(v) for k, v in bal.items()}
 
 
@@ -477,6 +550,9 @@ def statement(pid: int, start: date, end: date) -> dict:
     docs += [{"date": r["date"], "kind": "payment", "id": r["id"], "ref": f"{PAY[r['kind']][1]}-{r['number']:06d}", "type": r["kind"],
               "debit": 0.0, "credit": r["amount"], "sort": (r["date"], 1, r["id"])}
              for r in db.q("SELECT * FROM payments WHERE party_id=? AND status='posted' AND date<=?", (pid, e))]
+    docs += [{"date": r["void_date"], "kind": "payment", "id": r["id"], "ref": f"{PAY[r['kind']][1]}-{r['number']:06d}",
+              "type": r["kind"] + "_void", "debit": r["amount"], "credit": 0.0, "sort": (r["void_date"], 2, r["id"])}
+             for r in db.q("SELECT * FROM payments WHERE party_id=? AND void_journal_id IS NOT NULL AND void_date<=?", (pid, e))]
     docs.sort(key=lambda x: x["sort"])
     opening = r2(sum(x["debit"] - x["credit"] for x in docs if x["date"] < s))
     bal, out = opening, []
@@ -507,8 +583,9 @@ def aging(kind: str, as_of: date) -> dict:
         r = rows.setdefault(inv["party_id"], {**{k: 0.0 for k in BUCKETS}, "unallocated": 0.0})
         r[b] += left
     pay_k = "receipt" if kind == "customer" else "payment"
-    for pm in db.q("SELECT pm.id, pm.party_id, pm.amount, (SELECT COALESCE(SUM(amount),0) FROM allocations WHERE payment_id=pm.id) AS alloc "
-                   "FROM payments pm WHERE pm.kind=? AND pm.status='posted' AND pm.date<=?", (pay_k, e)):
+    live, largs = _live(e)
+    for pm in db.q("SELECT p.id, p.party_id, p.amount, (SELECT COALESCE(SUM(amount),0) FROM allocations WHERE payment_id=p.id) AS alloc "
+                   f"FROM payments p WHERE p.kind=? AND {live}", (pay_k, *largs)):
         free = r2(pm["amount"] - pm["alloc"])
         if free >= TOL:
             r = rows.setdefault(pm["party_id"], {**{k: 0.0 for k in BUCKETS}, "unallocated": 0.0})

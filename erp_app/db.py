@@ -159,6 +159,13 @@ CREATE TABLE IF NOT EXISTS payments (
   created_at TEXT NOT NULL,
   posted_by TEXT,
   posted_at TEXT,
+  void_date TEXT,
+  void_reason TEXT,
+  void_requested_by TEXT,
+  void_requested_at TEXT,
+  void_journal_id INTEGER REFERENCES journals(id),
+  voided_by TEXT,
+  voided_at TEXT,
   UNIQUE (kind, number)
 );
 CREATE TABLE IF NOT EXISTS allocations (
@@ -210,8 +217,22 @@ def init() -> None:
     config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     c = _connect()
     c.executescript(SCHEMA)
+    _add_columns(c)
     c.commit()
     c.close()
+
+
+# columns added after a table was first created: CREATE TABLE IF NOT EXISTS does not add them to an existing database
+ADDED_COLUMNS = {"payments": ("void_date TEXT", "void_reason TEXT", "void_requested_by TEXT", "void_requested_at TEXT",
+                              "void_journal_id INTEGER REFERENCES journals(id)", "voided_by TEXT", "voided_at TEXT")}
+
+
+def _add_columns(c: sqlite3.Connection) -> None:
+    for table, cols in ADDED_COLUMNS.items():
+        have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        for col in cols:
+            if col.split()[0] not in have:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
 
 
 @contextmanager

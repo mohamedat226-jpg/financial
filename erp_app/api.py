@@ -515,6 +515,36 @@ def post_payment(pid: int, user=Depends(require("post"))):
     return trade.get_payment(pid)
 
 
+class VoidIn(BaseModel):
+    date: date
+    reason: str = Field(max_length=1000)
+
+
+@app.post("/api/payments/{pid}/void-request")
+def request_void(pid: int, body: VoidIn, user=Depends(require("edit"))):
+    _payment(pid)
+    _call(trade.request_void, pid, body.date, body.reason, user["username"])
+    return trade.get_payment(pid)
+
+
+@app.delete("/api/payments/{pid}/void-request")
+def cancel_void(pid: int, user=Depends(require("edit"))):
+    _payment(pid)
+    _call(trade.cancel_void_request, pid, user["username"])
+    return trade.get_payment(pid)
+
+
+@app.post("/api/payments/{pid}/void")
+def approve_void(pid: int, user=Depends(require("post"))):
+    pm = _payment(pid)
+    if pm["voided"]:
+        raise HTTPException(409, "This document is already voided")
+    if pm["void_requested"] and user["username"] == pm["void_requested_by"]:   # maker-checker on the void too
+        raise HTTPException(403, ledger.SOD_MESSAGE)
+    _call(trade.approve_void, pid, user["username"])
+    return trade.get_payment(pid)
+
+
 @app.get("/api/payments/{pid}/history")
 def payment_history(pid: int, user=Depends(current_user)):
     _payment(pid)

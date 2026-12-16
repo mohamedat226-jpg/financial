@@ -23,12 +23,13 @@ EN, AR = set(_KEYS["en"]), set(_KEYS["ar"])
 # keys built at run time from data values (statuses, types, roles …)
 DYNAMIC = {
     "st_": ("draft", "posted"),
-    "src_": ("manual", "reversal", "sales_invoice", "sales_credit", "purchase_invoice", "purchase_credit", "receipt", "payment"),
+    "src_": ("manual", "reversal", "sales_invoice", "sales_credit", "purchase_invoice", "purchase_credit", "receipt", "payment",
+             "receipt_void", "payment_void"),
     "role_": ("viewer", "accountant", "financial_manager", "admin"),
     "type_": ("asset", "liability", "equity", "revenue", "expense"),
     "sub_": ("cash", "receivable", "payable", "inventory", "vat_input", "vat_output", "cost_of_sales"),
-    "act_": ("create", "update_draft", "post", "explanation", "attach", "delete_draft", "update"),
-    "dt_": ("sales", "sales_credit", "purchase", "purchase_credit", "receipt", "payment"),
+    "act_": ("create", "update_draft", "post", "explanation", "attach", "delete_draft", "update", "void_request", "void_cancel", "void"),
+    "dt_": ("sales", "sales_credit", "purchase", "purchase_credit", "receipt", "payment", "receipt_void", "payment_void"),
     "new_": ("sales", "sales_credit", "purchase", "purchase_credit", "receipt", "payment"),
     "vat_": ("S", "Z", "E"), "pay_": ("paid", "partial", "unpaid"),
     "ag_": ("current", "d1_30", "d31_60", "d61_90", "d90_plus", "unallocated", "total"),

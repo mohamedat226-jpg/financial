@@ -258,3 +258,65 @@ def test_12_allocations_are_rechecked_at_posting(erp):
     r = approver.post(f"/api/payments/{b['id']}/post")
     assert r.status_code == 400 and "outstanding" in r.json()["detail"]
     assert acct.get(f"/api/payments/{b['id']}").json()["status"] == "draft" and acct.get(f"/api/invoices/{ST['inv2']}").json()["outstanding"] == 0
+
+
+def test_13_void_receipt_maker_checker(erp):
+    acct, approver, admin = erp["acct"], erp["approver"], erp["admin"]
+    rv = next(p for p in acct.get("/api/payments?kind=receipt").json() if p["number"] == 1)       # RV-000001: 15,000 on 20 April
+    draft = next(p for p in acct.get("/api/payments?kind=receipt").json() if p["status"] == "draft")
+    vr = f"/api/payments/{rv['id']}/void-request"
+    assert acct.post(f"/api/payments/{draft['id']}/void-request", json={"date": "2026-08-01", "reason": "Entered twice"}).status_code == 400
+    assert acct.post(vr, json={"date": "2026-08-01", "reason": "x"}).status_code == 400                # reason required
+    assert acct.post(vr, json={"date": "2026-04-19", "reason": "Cheque returned unpaid"}).status_code == 400   # before the receipt
+    assert approver.post(f"/api/payments/{rv['id']}/void").status_code == 400                          # nothing requested yet
+    # a request can be withdrawn, and whoever requested a void never approves it
+    assert approver.post(vr, json={"date": "2026-08-01", "reason": "Cheque returned unpaid"}).json()["void_requested"]
+    assert approver.post(f"/api/payments/{rv['id']}/void").status_code == 403
+    assert acct.delete(vr).json()["void_requested"] is False
+    assert acct.post(vr, json={"date": "2026-08-01", "reason": "Cheque returned unpaid"}).status_code == 200
+    assert acct.post(vr, json={"date": "2026-08-01", "reason": "Cheque returned unpaid"}).status_code == 400   # already requested
+    assert acct.post(f"/api/payments/{rv['id']}/void").status_code == 403                               # accountant cannot post
+    pm = approver.post(f"/api/payments/{rv['id']}/void").json()
+    assert pm["voided"] and pm["voided_by"] == "approver" and pm["status"] == "posted"
+    assert admin.post(f"/api/payments/{rv['id']}/void").status_code == 409
+    assert acct.post(vr, json={"date": "2026-08-02", "reason": "Cheque returned unpaid"}).status_code == 400
+    j, lines = _jlines(approver, pm["void_journal_id"])
+    assert lines == [("1120", 0, 15000), ("1210", 15000, 0)] and j["date"] == "2026-08-01" and j["source"] == "receipt_void"
+    assert (j["created_by"], j["posted_by"]) == ("acct", "approver") and j["document"]["is_void"] == 1
+    assert approver.post(f"/api/journals/{j['id']}/reverse", json={"date": "2026-08-02"}).status_code == 400
+    acts = [h["action"] for h in acct.get(f"/api/payments/{rv['id']}/history").json()]
+    assert acts == ["create", "post", "void_request", "void_cancel", "void_request", "void"]
+
+    # the invoices are open again: 12,350 on invoice 1 and 2,000 on invoice 2 (its other 2,600 receipt still stands)
+    assert acct.get(f"/api/invoices/{ST['inv1']}").json()["outstanding"] == 12350
+    assert acct.get(f"/api/invoices/{ST['inv2']}").json()["outstanding"] == 2000
+    # balance 13,500 + 4,600 - 1,150 - 15,000 - 2,600 + 15,000 = 14,350 (the 650 advance went with the voided receipt)
+    assert {p["id"]: p["balance"] for p in acct.get("/api/parties/customer").json()}[ST["cust"]] == 14350
+    st = acct.get(f"/api/parties/customer/{ST['cust']}/statement?start=2026-01-01&end=2026-12-31").json()
+    assert (st["lines"][-1]["type"], st["lines"][-1]["debit"], st["closing"]) == ("receipt_void", 15000, 14350)
+
+    # before the void date the receipt still counts; after it both invoices are over 90 days past due
+    before = acct.get("/api/reports/aging?kind=customer&as_of=2026-07-15").json()
+    assert before["totals"]["total"] == -650 and before["totals"]["unallocated"] == -650
+    after = acct.get("/api/reports/aging?kind=customer&as_of=2026-08-31").json()
+    assert after["totals"]["d90_plus"] == 14350 and after["totals"]["unallocated"] == 0 and after["totals"]["total"] == 14350
+    # control account 1210 also holds the 100 manual entry of test 10, so both dates show that same difference
+    assert (before["control_balance"], before["difference"]) == (-550, 100)
+    assert (after["control_balance"], after["difference"]) == (14450, 100)
+    # a new receipt can be allocated to the reopened invoice
+    again = acct.post("/api/payments", json={"kind": "receipt", "party_id": ST["cust"], "date": "2026-08-05", "amount": 12350,
+                                             "cash_account": "1120", "allocations": [{"invoice_id": ST["inv1"], "amount": 12350}]})
+    assert again.status_code == 200
+    acct.delete(f"/api/payments/{again.json()['id']}")
+
+
+def test_14_void_columns_are_added_to_an_existing_database(tmp_path):
+    import sqlite3
+    from erp_app import db
+    c = sqlite3.connect(tmp_path / "old.db")
+    c.execute("CREATE TABLE payments (id INTEGER PRIMARY KEY, kind TEXT, amount REAL)")
+    db._add_columns(c)
+    db._add_columns(c)                                  # running it twice changes nothing
+    cols = {r[1] for r in c.execute("PRAGMA table_info(payments)")}
+    assert {"void_date", "void_reason", "void_requested_by", "void_journal_id", "voided_by", "voided_at"} <= cols
+    c.close()

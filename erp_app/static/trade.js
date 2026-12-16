@@ -13,6 +13,7 @@ const query = () => new URLSearchParams(location.hash.split("?")[1] || "");
 const round2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
 const payState = (inv) => (inv.status !== "posted" || inv.doc_type.endsWith("_credit") ? ""
   : `<span class="badge ${inv.outstanding <= 0.005 ? "" : "draft"}">${t(inv.outstanding <= 0.005 ? "pay_paid" : inv.outstanding < inv.total ? "pay_partial" : "pay_unpaid")}</span>`);
+const voidBadge = (p) => (p.voided ? ` <span class="badge danger">${t("voided")}</span>` : p.void_requested ? ` <span class="badge draft">${t("voidRequested")}</span>` : "");
 const notFatoora = () => `<p class="note" role="note">${t("notFatoora")}</p>`;
 const histTable = (hist) => `<section class="panel table-panel"><table class="table"><caption><h2>${t("history")}</h2></caption>
   <thead><tr><th scope="col">${t("when")}</th><th scope="col">${t("user")}</th><th scope="col">${t("action")}</th></tr></thead>
@@ -180,7 +181,7 @@ async function viewInvoice(main, iid) {
     ${!isCredit && (inv.credit_notes.length || inv.allocations.length) ? `<section class="panel table-panel"><table class="table"><caption><h2>${t("settlements")}</h2></caption>
       <thead><tr><th scope="col">${t("document")}</th><th scope="col">${t("date")}</th><th scope="col" class="amt">${t("amount")}</th><th scope="col">${t("status")}</th></tr></thead>
       <tbody>${inv.credit_notes.map((c) => `<tr><td><a href="#/inv/${c.id}">${docRef(inv.doc_type + "_credit", c.number)}</a></td><td>${iso(c.date)}</td><td class="amt">${num(c.total)}</td><td>${badge(c.status)}</td></tr>`).join("")}
-        ${inv.allocations.map((a) => `<tr><td><a href="#/pay/${a.payment_id}">${docRef(a.kind, a.number)}</a></td><td>${iso(a.date)}</td><td class="amt">${num(a.amount)}</td><td>${badge(a.status)}</td></tr>`).join("")}</tbody></table></section>` : ""}
+        ${inv.allocations.map((a) => `<tr><td><a href="#/pay/${a.payment_id}">${docRef(a.kind, a.number)}</a></td><td>${iso(a.date)}</td><td class="amt">${num(a.amount)}</td><td>${badge(a.status)}${voidBadge(a)}</td></tr>`).join("")}</tbody></table></section>` : ""}
     ${histTable(hist)}`;
   bindPrint();
   const post = $("#postBtn");
@@ -202,7 +203,7 @@ async function viewPayments(main) {
       <thead><tr><th scope="col">${t("number")}</th><th scope="col">${t("docType")}</th><th scope="col">${t("date")}</th><th scope="col">${t("party")}</th>
       <th scope="col">${t("reference")}</th><th scope="col" class="amt">${t("amount")}</th><th scope="col">${t("status")}</th></tr></thead>
       <tbody>${list.length ? list.map((p) => `<tr><td><a href="#/pay/${p.id}">${docRef(p.kind, p.number)}</a></td><td>${t("dt_" + p.kind)}</td><td>${iso(p.date)}</td>
-        <td dir="auto">${esc(partyName(p))}</td><td dir="auto">${p.reference ? esc(p.reference) : dash()}</td><td class="amt">${num(p.amount)}</td><td>${badge(p.status)}</td></tr>`).join("")
+        <td dir="auto">${esc(partyName(p))}</td><td dir="auto">${p.reference ? esc(p.reference) : dash()}</td><td class="amt">${num(p.amount)}</td><td>${badge(p.status)}${voidBadge(p)}</td></tr>`).join("")
         : `<tr><td colspan="7" class="empty">${t("noDocuments")}</td></tr>`}</tbody></table></section>`;
 }
 
@@ -284,25 +285,43 @@ async function viewPayment(main, pid) {
   const [pm, hist] = await Promise.all([api("GET", `/api/payments/${pid}`), api("GET", `/api/payments/${pid}/history`)]);
   const can = S.user.permissions, isPreparer = pm.preparers.includes(S.user.username);
   const canPost = pm.status === "draft" && can.post && !isPreparer;
+  const canRequestVoid = pm.status === "posted" && !pm.voided && !pm.void_requested && can.edit;
+  const isVoidRequester = pm.void_requested && pm.void_requested_by === S.user.username;
+  const canApproveVoid = pm.void_requested && can.post && !isVoidRequester;
   const meta = [[pm.kind === "receipt" ? "customer" : "supplier", `<a href="#/party/${pm.party_id}" dir="auto">${esc(partyName(pm))}</a>`], ["date", iso(pm.date)],
     ["cashAccount", `${iso(pm.cash_account)} ${esc(S.lang === "ar" ? pm.cash_name_ar : pm.cash_name)}`], ["reference", pm.reference ? esc(pm.reference) : dash()],
     ["createdBy", esc(pm.created_by)]];
   if (pm.status === "posted") meta.push(["postedBy", `${esc(pm.posted_by)} · ${iso((pm.posted_at || "").slice(0, 10))}`],
     ["journalEntry", `<a href="#/journals/${pm.journal_id}">${num(pm.journal_number, 0)}</a>`]);
+  if (pm.voided) meta.push(["voidedBy", `${esc(pm.voided_by)} · ${iso((pm.voided_at || "").slice(0, 10))}`],
+    ["voidEntry", `<a href="#/journals/${pm.void_journal_id}">${num(pm.void_journal_number, 0)}</a>`]);
   main.innerHTML = `<p><a href="#/payments">← ${t("receiptsPayments")}</a></p>
     <div class="head"><div><p class="sub">${t("dt_" + pm.kind)}</p><h1>${docRef(pm.kind, pm.number)} · ${num(pm.amount)}</h1></div>
-      <div class="actions">${badge(pm.status)}
+      <div class="actions">${badge(pm.status)}${voidBadge(pm)}
+        ${canRequestVoid ? `<button class="btn" type="button" id="voidBtn">${t("requestVoid")}</button>` : ""}
+        ${canApproveVoid ? `<button class="btn primary" type="button" id="voidOk">${t("approveVoid")}</button>` : ""}
+        ${pm.void_requested && can.edit ? `<button class="btn" type="button" id="voidNo">${t("withdrawVoid")}</button>` : ""}
         ${pm.status === "draft" && can.edit ? `<a class="btn" href="#/pay/${pm.id}/edit">${t("editDraft")}</a><button class="btn" type="button" id="delBtn">${t("deleteDraft")}</button>` : ""}
         ${canPost ? `<button class="btn primary" type="button" id="postBtn">${t("post")}</button>` : ""}
         <button class="btn" type="button" data-print aria-label="${esc(t("print"))}" title="${esc(t("print"))}">${icon("print")}</button></div></div>
     ${pm.status === "draft" && can.post && isPreparer ? `<p class="note" role="note">${t("sodNote")}</p>` : ""}
+    ${pm.void_requested || pm.voided ? `<section class="panel" aria-labelledby="v-h"><h2 id="v-h">${t(pm.voided ? "voided" : "voidRequested")}</h2>
+      <p>${tf("voidRequestLine", { user: esc(pm.void_requested_by), date: `<span class="num">${esc(pm.void_date)}</span>` })}</p>
+      <p dir="auto">${esc(pm.void_reason)}</p>
+      ${pm.void_requested && can.post && isVoidRequester ? `<p class="note" role="note">${t("voidSodNote")}</p>` : ""}
+      ${pm.voided ? `<p class="note">${t("voidedNote")}</p>` : `<p class="help">${t("voidEffectHelp")}</p>`}</section>` : ""}
+    <form class="form-grid" id="voidForm" hidden novalidate>
+      <div class="field"><label for="vDate">${t("voidDate")}</label><input id="vDate" type="date" required min="${esc(pm.date)}" value="${esc(today() < pm.date ? pm.date : today())}"></div>
+      <div class="field span2"><label for="vReason">${t("voidReason")}</label><input id="vReason" required minlength="5" maxlength="1000" dir="auto"></div>
+      <div class="field end"><button class="btn primary" type="submit">${t("sendVoidRequest")}</button></div>
+      <p class="help span2">${t("voidEffectHelp")}</p></form>
     <dl class="meta">${meta.map(([k, v]) => `<div class="meta-card"><dt>${t(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>
     <section class="panel table-panel"><table class="table"><caption><h2>${t("allocations")}</h2></caption>
       <thead><tr><th scope="col">${t("invoice")}</th><th scope="col">${t("date")}</th><th scope="col" class="amt">${t("total")}</th><th scope="col" class="amt">${t("allocated")}</th></tr></thead>
       <tbody>${pm.allocations.length ? pm.allocations.map((a) => `<tr><td><a href="#/inv/${a.invoice_id}">${docRef(a.doc_type, a.number)}</a></td><td>${iso(a.date)}</td>
         <td class="amt">${num(a.total)}</td><td class="amt">${num(a.amount)}</td></tr>`).join("") : `<tr><td colspan="4" class="empty">${t("noAllocations")}</td></tr>`}</tbody>
       <tfoot><tr class="sum"><th scope="row" colspan="3">${t("unallocated")}</th><td class="amt">${num(pm.unallocated)}</td></tr></tfoot></table></section>
-    ${pm.unallocated > 0.005 ? `<p class="note">${t("advanceNote")}</p>` : ""}
+    ${pm.unallocated > 0.005 && !pm.voided ? `<p class="note">${t("advanceNote")}</p>` : ""}
     ${pm.notes ? `<section class="panel"><h2>${t("notes")}</h2><p dir="auto">${esc(pm.notes)}</p></section>` : ""}
     ${histTable(hist)}`;
   bindPrint();
@@ -310,6 +329,16 @@ async function viewPayment(main, pid) {
   if (post) post.addEventListener("click", wrap(async () => { if (!confirm(t("postDocConfirm"))) return; await api("POST", `/api/payments/${pid}/post`); toast(t("docPosted")); route(); }));
   const del = $("#delBtn");
   if (del) del.addEventListener("click", wrap(async () => { if (!confirm(t("deleteConfirm"))) return; await api("DELETE", `/api/payments/${pid}`); toast(t("draftDeleted")); location.hash = "#/payments"; }));
+  const vb = $("#voidBtn");
+  if (vb) vb.addEventListener("click", () => { $("#voidForm").hidden = false; $("#vReason").focus(); });
+  $("#voidForm").addEventListener("submit", wrap(async (e) => {
+    e.preventDefault();
+    await api("POST", `/api/payments/${pid}/void-request`, { date: $("#vDate").value, reason: $("#vReason").value }); toast(t("voidRequestSent")); route();
+  }));
+  const vo = $("#voidOk");
+  if (vo) vo.addEventListener("click", wrap(async () => { if (!confirm(t("voidConfirm"))) return; await api("POST", `/api/payments/${pid}/void`); toast(t("voidDone")); route(); }));
+  const vn = $("#voidNo");
+  if (vn) vn.addEventListener("click", wrap(async () => { await api("DELETE", `/api/payments/${pid}/void-request`); toast(t("voidWithdrawn")); route(); }));
 }
 
 /* -------------------------------------------------------------------------------- customers / suppliers */

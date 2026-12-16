@@ -8,7 +8,7 @@ kept distinct from auditor-confirmed data.
 
 > **Masar ERP** – this repository also holds a separate accounting application in [`erp_app/`](erp_app/):
 > chart of accounts, journal entries with maker-checker posting and reversals, sales and purchases (customers, suppliers,
-> invoices, credit notes, receipts and payments with allocation, aging), general ledger, trial balance, income statement,
+> invoices, credit notes, receipts and payments with allocation and approved voids, aging), general ledger, trial balance, income statement,
 > balance sheet and a ledger VAT summary (Arabic / English). Start it with
 > `ERP_ADMIN_PASSWORD='…' ./run_erp.sh` and open http://localhost:8001. It has its own database and users.
 

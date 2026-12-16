@@ -327,7 +327,7 @@ async function viewJournal(main, jid) {
         ${canPost ? `<button class="btn primary" type="button" id="postBtn">${t("post")}</button>` : ""}
         ${canReverse ? `<button class="btn" type="button" id="revBtn">${t("reverse")}</button>` : ""}</div></div>
     ${j.status === "draft" && can.post && isPreparer ? `<p class="note" role="note">${t("sodNote")}</p>` : ""}
-    ${j.document ? `<p class="note">${t("fromDocument")} <a href="#/${j.document.kind === "invoice" ? "inv" : "pay"}/${j.document.id}">${docRef(j.document.type, j.document.number)}</a> · ${t("correctFromDocument")}</p>` : ""}
+    ${j.document ? `<p class="note">${t("fromDocument")} <a href="#/${j.document.kind === "invoice" ? "inv" : "pay"}/${j.document.id}">${docRef(j.document.type, j.document.number)}</a>${j.document.is_void ? ` (${t("voidOf")})` : ""} · ${t("correctFromDocument")}</p>` : ""}
     ${j.reverses ? `<p class="note">${t("reversesEntry")} <a href="#/journals/${j.reverses.id}">${num(j.reverses.number, 0)}</a></p>` : ""}
     ${j.reversed_by ? `<p class="note">${t("reversedByEntry")} <a href="#/journals/${j.reversed_by.id}">${num(j.reversed_by.number, 0)}</a> (${t("st_" + j.reversed_by.status)})</p>` : ""}
     <form class="dates" id="revForm" hidden><div class="field"><label for="revDate">${t("reversalDate")}</label><input id="revDate" type="date" required min="${esc(j.date)}" value="${esc(today() < j.date ? j.date : today())}"></div>
