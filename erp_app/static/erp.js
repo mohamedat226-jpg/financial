@@ -1,6 +1,6 @@
 /* Masar ERP – single-page UI (vanilla JS, EN/AR with RTL). Every figure comes from the server, which computes it
    from posted entries only. Routes: #/dashboard, #/accounts, #/journals[/new|/{id}[/edit]], #/ledger, #/trial-balance,
-   #/income, #/balance-sheet, #/vat, #/settings, #/users; sales and purchases routes are in trade.js */
+   #/income, #/balance-sheet, #/vat, #/settings, #/users; sales and purchases routes are in trade.js, fixed assets in assets.js */
 "use strict";
 
 const S = { token: sessionStorage.getItem("erpTok"), user: null, company: null, accounts: null, range: null, charts: [],
@@ -41,6 +41,8 @@ const ICONS = {
   cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01"/><path d="M18 12h.01"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   truck: '<path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  down: '<path d="M3 7l6 6 4-4 8 8"/><path d="M21 11v6h-6"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/>',
@@ -123,7 +125,8 @@ function viewLogin() {
 /* --------------------------------------------------------------------------------------------- shell */
 const NAV = [
   ["navOverview", [["dashboard", "dashboard", "grid"]]],
-  ["navAccounting", [["accounts", "accounts", "tree"], ["journals", "journals", "book"], ["closing", "yearEndClosing", "lock"]]],
+  ["navAccounting", [["accounts", "accounts", "tree"], ["journals", "journals", "book"], ["assets", "fixedAssets", "box"],
+    ["depreciation", "depreciationRuns", "down"], ["closing", "yearEndClosing", "lock"]]],
   ["navTrade", [["sales", "salesInvoices", "receipt"], ["purchases", "purchaseInvoices", "cart"], ["payments", "receiptsPayments", "cash"],
     ["customers", "customers", "person"], ["suppliers", "suppliers", "truck"]]],
   ["navReports", [["ledger", "generalLedger", "ledger"], ["trial-balance", "trialBalance", "scale"], ["income", "incomeStatement", "chart"],
@@ -131,7 +134,7 @@ const NAV = [
   ["navAdmin", [["settings", "companySettings", "building"], ["users", "users", "users", "manage_users"]]],
 ];
 
-const NAV_ALIAS = { inv: "", pay: "payments", party: "" };   // detail pages that belong to a list in the sidebar
+const NAV_ALIAS = { inv: "", pay: "payments", party: "", asset: "assets" };   // detail pages that belong to a list in the sidebar
 
 function shell(section) {
   const c = S.company, fy = c.fy_start ? `${c.fy_start.slice(0, 4)}${c.fy_end.slice(0, 4) !== c.fy_start.slice(0, 4) ? "/" + c.fy_end.slice(0, 4) : ""}` : "";
@@ -199,7 +202,7 @@ async function route() {
     else if (section === "settings") await viewSettings(main);
     else if (section === "closing") await viewClosing(main);
     else if (section === "users" && S.user.permissions.manage_users) await viewUsers(main);
-    else if ((await routeTrade(section, p, main)) === false) await viewDashboard(main);
+    else if ((await routeTrade(section, p, main)) === false && (await routeAssets(section, p, main)) === false) await viewDashboard(main);
   } catch (e) { main.innerHTML = `<p class="err" role="alert">${esc(e.message)}</p>`; }
 }
 
@@ -317,7 +320,7 @@ async function viewJournal(main, jid) {
   const can = S.user.permissions;
   const isPreparer = j.preparers.includes(S.user.username);
   const canPost = j.status === "draft" && can.post && !isPreparer;
-  const canReverse = j.status === "posted" && can.edit && !j.reversed_by && !j.document;
+  const canReverse = j.status === "posted" && can.edit && !j.reversed_by && !j.generated;
   const meta = [["date", iso(j.date)], ["reference", j.reference ? esc(j.reference) : dash()], ["createdBy", esc(j.created_by)],
     ["source", t("src_" + j.source)]];
   if (j.status === "posted") meta.push(["postedBy", `${esc(j.posted_by)} · ${iso((j.posted_at || "").slice(0, 10))}`]);
@@ -329,7 +332,9 @@ async function viewJournal(main, jid) {
         ${canPost ? `<button class="btn primary" type="button" id="postBtn">${t("post")}</button>` : ""}
         ${canReverse ? `<button class="btn" type="button" id="revBtn">${t("reverse")}</button>` : ""}</div></div>
     ${j.status === "draft" && can.post && isPreparer ? `<p class="note" role="note">${t("sodNote")}</p>` : ""}
-    ${j.document ? `<p class="note">${t("fromDocument")} <a href="#/${j.document.kind === "invoice" ? "inv" : "pay"}/${j.document.id}">${docRef(j.document.type, j.document.number)}</a>${j.document.is_void ? ` (${t("voidOf")})` : ""} · ${t("correctFromDocument")}</p>` : ""}
+    ${j.document && j.document.kind !== "asset" ? `<p class="note">${t("fromDocument")} <a href="#/${j.document.kind === "invoice" ? "inv" : "pay"}/${j.document.id}">${docRef(j.document.type, j.document.number)}</a>${j.document.is_void ? ` (${t("voidOf")})` : ""} · ${t("correctFromDocument")}</p>` : ""}
+    ${j.document && j.document.kind === "asset" ? `<p class="note">${t("fromAssetDisposal")} <a href="#/asset/${j.document.id}">${esc(j.document.number)}</a></p>` : ""}
+    ${j.source === "depreciation" ? `<p class="note">${t("fromDepreciationRun")} <a href="#/depreciation">${t("depreciationRuns")}</a></p>` : ""}
     ${j.reverses ? `<p class="note">${t("reversesEntry")} <a href="#/journals/${j.reverses.id}">${num(j.reverses.number, 0)}</a></p>` : ""}
     ${j.reversed_by ? `<p class="note">${t("reversedByEntry")} <a href="#/journals/${j.reversed_by.id}">${num(j.reversed_by.number, 0)}</a> (${t("st_" + j.reversed_by.status)})</p>` : ""}
     <form class="dates" id="revForm" hidden><div class="field"><label for="revDate">${t("reversalDate")}</label><input id="revDate" type="date" required min="${esc(j.date)}" value="${esc(today() < j.date ? j.date : today())}"></div>
@@ -553,7 +558,8 @@ async function viewClosing(main) {
   const can = S.user.permissions, pending = pv.pending;
   const mine = pending && pending.requested_by === S.user.username;
   const blocker = (b) => {
-    const link = { draft_entries: "#/journals?status=draft", draft_invoices: "#/sales?status=draft", draft_payments: "#/payments", pending_voids: "#/payments" }[b.code];
+    const link = { draft_entries: "#/journals?status=draft", draft_invoices: "#/sales?status=draft", draft_payments: "#/payments", pending_voids: "#/payments",
+      pending_depreciation: "#/depreciation", depreciation_due: "#/depreciation", pending_disposals: "#/assets" }[b.code];
     const text = tf("blk_" + b.code, { n: b.count ?? "", d: `<span class="num">${esc(b.date || "")}</span>`, a: b.amount !== undefined ? fmt(b.amount) : "" });
     return `<li>${text}${link ? ` · <a href="${link}">${t("open")}</a>` : ""}</li>`;
   };

@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date, timedelta
 
-from . import db, ledger
+from . import db, fixed_assets, ledger
 from .ledger import TOL, LedgerError, r2
 
 
@@ -75,6 +75,7 @@ def blockers(s: str, e: str, today: date | None = None) -> list[dict]:
         "pending_voids": db.q1("SELECT COUNT(*) n FROM payments WHERE void_requested_by IS NOT NULL AND void_journal_id IS NULL "
                                "AND void_date BETWEEN ? AND ?", (s, e))["n"],
     }
+    counts.update(fixed_assets.pending_counts(s, e))
     out += [{"code": k, "count": n} for k, n in counts.items() if n]
     tb = ledger.trial_balance(date.fromisoformat(s), date.fromisoformat(e))
     if not tb["balanced"]:

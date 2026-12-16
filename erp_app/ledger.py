@@ -41,11 +41,13 @@ STANDARD_CHART = [
     ("3210", "Retained earnings", "الأرباح المبقاة", "equity", None),
     ("4110", "Sales revenue", "إيرادات المبيعات", "revenue", None),
     ("4210", "Other income", "إيرادات أخرى", "revenue", None),
+    ("4310", "Gain on disposal of assets", "أرباح استبعاد الأصول", "revenue", None),
     ("5110", "Cost of sales", "تكلفة المبيعات", "expense", "cost_of_sales"),
     ("5210", "Salaries and wages", "الرواتب والأجور", "expense", None),
     ("5310", "Rent", "الإيجار", "expense", None),
     ("5410", "Depreciation expense", "مصروف الإهلاك", "expense", None),
     ("5510", "General and administrative", "مصروفات عمومية وإدارية", "expense", None),
+    ("5710", "Loss on disposal of assets", "خسائر استبعاد الأصول", "expense", None),
 ]
 
 
@@ -161,7 +163,7 @@ def create_journal(d: date, description: str, reference: str | None, lines: list
 
 
 DOCUMENT_SOURCES = ("sales_invoice", "sales_credit", "purchase_invoice", "purchase_credit", "receipt", "payment",
-                    "receipt_void", "payment_void", "closing")
+                    "receipt_void", "payment_void", "closing", "depreciation", "asset_disposal")
 
 
 def insert_posted_journal(c, d: date, description: str, reference: str | None, clean: list[dict], source: str,
@@ -211,6 +213,9 @@ def get_journal(jid: int) -> dict | None:
     j["document"] = (db.q1("SELECT 'invoice' AS kind, id, doc_type AS type, number FROM invoices WHERE journal_id=?", (jid,))
                      or db.q1("SELECT 'payment' AS kind, id, kind AS type, number, (void_journal_id=?) AS is_void FROM payments "
                             "WHERE journal_id=? OR void_journal_id=?", (jid, jid, jid)))
+    if not j["document"] and j["source"] == "asset_disposal":
+        j["document"] = db.q1("SELECT 'asset' AS kind, id, code AS number FROM fixed_assets WHERE disposal_journal_id=?", (jid,))
+    j["generated"] = j["source"] in DOCUMENT_SOURCES       # generated entries are never reversed by hand
     return j
 
 

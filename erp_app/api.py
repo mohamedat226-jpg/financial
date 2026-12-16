@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import closing, config, db, ledger, security, trade
+from . import closing, config, db, fixed_assets, ledger, security, trade
 from .security import current_user, require
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -631,6 +631,141 @@ def closing_approve(cid: int, user=Depends(require("post"))):
 def closing_cancel(cid: int, user=Depends(require("edit"))):
     _call(closing.cancel, cid, user["username"])
     return db.q1("SELECT * FROM fiscal_closes WHERE id=?", (cid,))
+
+
+# ------------------------------------------------------------------------------------------ fixed assets
+class AssetIn(BaseModel):
+    code: str = Field(max_length=40)
+    name: str = Field(max_length=200)
+    name_ar: str = Field(max_length=200)
+    asset_account: str
+    accum_account: str
+    expense_account: str
+    acquired_on: date
+    in_service: date
+    cost: float
+    residual: float = 0
+    life_months: int
+    opening_dep: float = 0
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class DisposalIn(BaseModel):
+    disposal_date: date
+    disposal_proceeds: float = 0
+    disposal_vat_category: str = "S"
+    disposal_account: str | None = None
+    gain_account: str
+    loss_account: str
+    disposal_reason: str = Field(max_length=500)
+
+
+class RunIn(BaseModel):
+    run_date: date
+
+
+def _asset(aid: int) -> dict:
+    a = fixed_assets.get_asset(aid)
+    if not a:
+        raise HTTPException(404, "Not found")
+    return a
+
+
+@app.get("/api/assets")
+def assets(user=Depends(current_user)):
+    return fixed_assets.list_assets()
+
+
+@app.post("/api/assets")
+def create_asset(body: AssetIn, user=Depends(require("edit"))):
+    return _asset(_call(fixed_assets.create_asset, body.model_dump(), user["username"]))
+
+
+@app.get("/api/assets/register")
+def asset_register(as_of: date | None = None, user=Depends(current_user)):
+    return fixed_assets.register(as_of or date.today())
+
+
+@app.get("/api/assets/{aid}")
+def asset(aid: int, user=Depends(current_user)):
+    return _asset(aid)
+
+
+@app.put("/api/assets/{aid}")
+def update_asset(aid: int, body: AssetIn, user=Depends(require("edit"))):
+    _asset(aid)
+    _call(fixed_assets.update_asset, aid, body.model_dump(), user["username"])
+    return _asset(aid)
+
+
+@app.delete("/api/assets/{aid}")
+def delete_asset(aid: int, user=Depends(require("edit"))):
+    _asset(aid)
+    _call(fixed_assets.delete_asset, aid, user["username"])
+    return {"ok": True}
+
+
+@app.post("/api/assets/{aid}/disposal/preview")
+def disposal_preview(aid: int, body: DisposalIn, user=Depends(current_user)):
+    _asset(aid)
+    return _call(fixed_assets.disposal_preview, aid, body.model_dump())
+
+
+@app.post("/api/assets/{aid}/disposal")
+def request_disposal(aid: int, body: DisposalIn, user=Depends(require("edit"))):
+    _asset(aid)
+    _call(fixed_assets.request_disposal, aid, body.model_dump(), user["username"])
+    return _asset(aid)
+
+
+@app.post("/api/assets/{aid}/disposal/approve")
+def approve_disposal(aid: int, user=Depends(require("post"))):
+    a = _asset(aid)
+    if a["disposal_pending"] and a["disposal_requested_by"] == user["username"]:
+        raise HTTPException(403, ledger.SOD_MESSAGE)
+    _call(fixed_assets.approve_disposal, aid, user["username"])
+    return _asset(aid)
+
+
+@app.delete("/api/assets/{aid}/disposal")
+def cancel_disposal(aid: int, user=Depends(require("edit"))):
+    _asset(aid)
+    _call(fixed_assets.cancel_disposal, aid, user["username"])
+    return _asset(aid)
+
+
+@app.get("/api/depreciation")
+def depreciation_preview(run_date: date | None = None, user=Depends(current_user)):
+    return fixed_assets.run_preview(run_date or date.today())
+
+
+@app.get("/api/depreciation/runs")
+def depreciation_runs(user=Depends(current_user)):
+    return fixed_assets.runs()
+
+
+@app.post("/api/depreciation")
+def depreciation_request(body: RunIn, user=Depends(require("edit"))):
+    rid = _call(fixed_assets.request_run, body.run_date, user["username"])
+    return db.q1("SELECT * FROM depreciation_runs WHERE id=?", (rid,))
+
+
+@app.post("/api/depreciation/{rid}/approve")
+def depreciation_approve(rid: int, user=Depends(require("post"))):
+    r = db.q1("SELECT * FROM depreciation_runs WHERE id=?", (rid,))
+    if not r:
+        raise HTTPException(404, "Not found")
+    if r["status"] == "requested" and r["requested_by"] == user["username"]:
+        raise HTTPException(403, ledger.SOD_MESSAGE)
+    _call(fixed_assets.approve_run, rid, user["username"])
+    return db.q1("SELECT * FROM depreciation_runs WHERE id=?", (rid,))
+
+
+@app.delete("/api/depreciation/{rid}")
+def depreciation_cancel(rid: int, user=Depends(require("edit"))):
+    _call(fixed_assets.cancel_run, rid, user["username"])
+    return db.q1("SELECT * FROM depreciation_runs WHERE id=?", (rid,))
 
 
 # ----------------------------------------------------------------------------------------- static

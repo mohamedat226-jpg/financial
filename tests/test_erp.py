@@ -66,7 +66,7 @@ def test_02_company_settings(erp):
 def test_03_chart_starts_empty_and_loads_on_request(erp):
     acct = erp["acct"]
     assert acct.get("/api/accounts").json() == []
-    assert acct.post("/api/accounts/standard").json()["added"] == 20
+    assert acct.post("/api/accounts/standard").json()["added"] == 22
     assert acct.post("/api/accounts/standard").json()["added"] == 0
     ok = {"code": "5610", "name": "Bank charges", "name_ar": "عمولات بنكية", "type": "expense"}
     assert acct.post("/api/accounts", json=ok).status_code == 200
@@ -74,7 +74,7 @@ def test_03_chart_starts_empty_and_loads_on_request(erp):
     assert acct.post("/api/accounts", json={**ok, "code": "56A"}).status_code == 400    # digits only
     assert acct.post("/api/accounts", json={**ok, "code": "5620", "subtype": "bank"}).status_code == 400
     codes = {a["code"]: a for a in acct.get("/api/accounts").json()}
-    assert codes["5110"]["subtype"] == "cost_of_sales" and len(codes) == 21
+    assert codes["5110"]["subtype"] == "cost_of_sales" and len(codes) == 23
 
 
 @pytest.mark.parametrize("lines, needle", [

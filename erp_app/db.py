@@ -190,6 +190,63 @@ CREATE TABLE IF NOT EXISTS fiscal_closes (
   cancelled_by TEXT,
   cancelled_at TEXT
 );
+CREATE TABLE IF NOT EXISTS fixed_assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  name_ar TEXT NOT NULL,
+  asset_account TEXT NOT NULL REFERENCES accounts(code),
+  accum_account TEXT NOT NULL REFERENCES accounts(code),
+  expense_account TEXT NOT NULL REFERENCES accounts(code),
+  acquired_on TEXT NOT NULL,
+  in_service TEXT NOT NULL,
+  cost REAL NOT NULL,
+  residual REAL NOT NULL DEFAULT 0,
+  life_months INTEGER NOT NULL,
+  opening_dep REAL NOT NULL DEFAULT 0,
+  reference TEXT,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disposed')),
+  disposal_date TEXT,
+  disposal_proceeds REAL,
+  disposal_vat_category TEXT,
+  disposal_account TEXT REFERENCES accounts(code),
+  gain_account TEXT REFERENCES accounts(code),
+  loss_account TEXT REFERENCES accounts(code),
+  disposal_reason TEXT,
+  disposal_requested_by TEXT,
+  disposal_requested_at TEXT,
+  disposal_journal_id INTEGER REFERENCES journals(id),
+  disposal_catchup REAL,
+  disposal_gain REAL,
+  disposal_vat REAL,
+  disposed_by TEXT,
+  disposed_at TEXT,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_by TEXT,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS depreciation_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_date TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('requested','posted','cancelled')),
+  total REAL,
+  journal_id INTEGER REFERENCES journals(id),
+  requested_by TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  posted_by TEXT,
+  posted_at TEXT,
+  cancelled_by TEXT,
+  cancelled_at TEXT
+);
+CREATE TABLE IF NOT EXISTS depreciation_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES depreciation_runs(id),
+  asset_id INTEGER NOT NULL REFERENCES fixed_assets(id),
+  amount REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_dl_asset ON depreciation_lines(asset_id);
 CREATE TABLE IF NOT EXISTS audit_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts TEXT NOT NULL,

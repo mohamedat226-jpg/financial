@@ -63,6 +63,14 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
   and expense account into the chosen equity account (default 3210). From then on no entry, document or void may be dated on or
   before the closed year end (`ledger.check_open`). A closed year is never reopened. Statutory reserve, zakat and dividends are
   not booked automatically.
+- Fixed assets (`fixed_assets.py`, UI in `static/assets.js`): the register posts nothing; cost reaches the ledger through a purchase
+  invoice or journal, and the register report reconciles cost and accumulated depreciation with the ledger. Straight-line, whole
+  months (the available-for-use month is charged in full; a later month once it ends). Depreciation runs and disposals are
+  requested by one user and approved by another with `post`; approval recomputes and writes one posted entry (source
+  `depreciation` / `asset_disposal`), never reversed by hand. A disposal books the depreciation still due, removes cost and
+  accumulated depreciation, records proceeds (15 % output VAT when standard-rated) and the gain or loss. An asset is changed or
+  deleted only before any depreciation or disposal. Year-end closing is blocked until depreciation is booked to the year end and
+  no run or disposal is pending. Impairment, revaluation and changes in estimates are not handled.
 
 ## Commands
 - Install: `pip install -r requirements.txt`
@@ -74,6 +82,6 @@ with `audit_app`. The ledger rules of principle 13 apply, plus:
 - Full integration: `python -m pytest tests/test_e2e.py -v`
 - General ledger: `python -m pytest tests/test_gl.py -v`
 - Masar ERP: run `ERP_ADMIN_PASSWORD='…' python -m uvicorn erp_app.api:app --port 8001` (or `./run_erp.sh`);
-  tests `python -m pytest tests/test_erp.py tests/test_erp_trade.py tests/test_erp_closing.py tests/test_erp_ui.py -v`
+  tests `python -m pytest tests/test_erp.py tests/test_erp_trade.py tests/test_erp_closing.py tests/test_erp_assets.py tests/test_erp_ui.py -v`
 - CI: `.github/workflows/ci.yml` runs the suite on Python 3.11 and 3.13 for every pull request and push to `main`,
   with OpenCV and LibreOffice installed so the QR and Excel recalculation tests cannot silently skip.
