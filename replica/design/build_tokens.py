@@ -30,6 +30,7 @@ css_text = "/* Generated from replica/design/tokens.json by build_tokens.py. Do 
 (here / "tokens.css").write_text(css_text)
 # the app serves its own copy (its CSP allows only same-origin styles)
 (here.parent.parent / "audit_app" / "static" / "tokens.css").write_text(css_text)
+(here.parent.parent / "erp_app" / "static" / "tokens.css").write_text(css_text)
 
 theme = {
     "colors": {k: f"var(--color-{k})" for k in t["color"]},

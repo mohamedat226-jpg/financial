@@ -934,6 +934,8 @@ def gl_post_journal(eid: int, jid: int, user=Depends(require("approve"))):
     _open(eid)
     if _journal(eid, jid)["status"] != "draft":
         raise HTTPException(409, "Entry is already posted")
+    if user["username"] in gl.preparers(jid):      # maker-checker: the preparer never posts their own entry
+        raise HTTPException(403, gl.SOD_MESSAGE)
     _gl_call(gl.post_journal, jid, user["username"])
     return gl.get_journal(jid)
 
