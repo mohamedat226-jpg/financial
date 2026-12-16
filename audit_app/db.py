@@ -189,6 +189,8 @@ def init() -> None:
     for col in ("observation_ar", "reason_ar", "procedure_ar"):   # Arabic wording stored next to the English record
         if col not in fcols:
             c.execute(f"ALTER TABLE findings ADD COLUMN {col} TEXT")
+    from . import gl   # general-ledger tables (additive; imported here to avoid a circular import)
+    gl.init(c)
     c.commit()
     c.close()
 

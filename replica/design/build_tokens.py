@@ -26,7 +26,10 @@ for k, v in t["layout"].items():
     if k != "breakpoints":
         css.append(f"  --layout-{k}: {v}px;")
 css.append("}")
-(here / "tokens.css").write_text("/* Generated from tokens.json by build_tokens.py. Do not edit by hand. */\n" + "\n".join(css) + "\n")
+css_text = "/* Generated from replica/design/tokens.json by build_tokens.py. Do not edit by hand. */\n" + "\n".join(css) + "\n"
+(here / "tokens.css").write_text(css_text)
+# the app serves its own copy (its CSP allows only same-origin styles)
+(here.parent.parent / "audit_app" / "static" / "tokens.css").write_text(css_text)
 
 theme = {
     "colors": {k: f"var(--color-{k})" for k in t["color"]},

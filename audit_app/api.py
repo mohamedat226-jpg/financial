@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, contract, db, engine, ledger, reports, security, workpaper
+from . import config, contract, db, engine, gl, ledger, reports, security, workpaper
 from .extraction import pipeline
 from .extraction.normalize import norm_party, parse_amount, to_date
 from .modules import MODULES
@@ -832,6 +832,164 @@ def reopen(eid: int, reason: str, user=Depends(require("finalize"))):
         c.execute("UPDATE engagements SET status='open' WHERE id=?", (eid,))
         db.log(user["username"], eid, "engagement", eid, "reopen", note=reason, c=c)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------------------------ general ledger
+class AccountIn(BaseModel):
+    code: str = Field(min_length=1, max_length=20)
+    name: str = Field(min_length=1, max_length=120)
+    name_ar: str = Field(min_length=1, max_length=120)
+    type: str
+    subtype: str | None = None
+
+
+class JournalLineIn(BaseModel):
+    account_code: str
+    description: str | None = Field(default=None, max_length=300)
+    debit: float = 0
+    credit: float = 0
+
+
+class JournalIn(BaseModel):
+    date: date
+    description: str = Field(min_length=1, max_length=300)
+    reference: str | None = Field(default=None, max_length=100)
+    lines: list[JournalLineIn]
+
+
+class ExplanationIn(BaseModel):
+    text: str = Field(max_length=4000)
+
+
+GL_ATTACH = {".pdf": ("application/pdf", (b"%PDF-",)), ".png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
+             ".jpg": ("image/jpeg", (b"\xff\xd8\xff",)), ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",))}
+
+
+def _gl_call(fn, *a):
+    try:
+        return fn(*a)
+    except gl.GLError as ex:
+        raise HTTPException(400, str(ex))
+
+
+def _journal(eid: int, jid: int) -> dict:
+    j = gl.get_journal(jid)
+    if not j or j["engagement_id"] != eid:
+        raise HTTPException(404, "Journal entry not found")
+    return j
+
+
+@app.get("/api/engagements/{eid}/gl/accounts")
+def gl_accounts(eid: int, user=Depends(current_user)):
+    _eng(eid)
+    return gl.accounts(eid)
+
+
+@app.post("/api/engagements/{eid}/gl/accounts")
+def gl_add_account(eid: int, body: AccountIn, user=Depends(require("edit"))):
+    _open(eid)
+    return {"id": _gl_call(gl.add_account, eid, body.code, body.name, body.name_ar, body.type, body.subtype or None,
+                           user["username"])}
+
+
+@app.post("/api/engagements/{eid}/gl/accounts/standard")
+def gl_standard_chart(eid: int, user=Depends(require("edit"))):
+    _open(eid)
+    return {"added": gl.load_standard_chart(eid, user["username"])}
+
+
+@app.get("/api/engagements/{eid}/gl/journals")
+def gl_journals(eid: int, user=Depends(current_user)):
+    _eng(eid)
+    return gl.list_journals(eid)
+
+
+@app.post("/api/engagements/{eid}/gl/journals")
+def gl_create_journal(eid: int, body: JournalIn, user=Depends(require("edit"))):
+    _open(eid)
+    jid = _gl_call(gl.create_journal, eid, body.date, body.description, body.reference,
+                   [ln.model_dump() for ln in body.lines], user["username"])
+    return gl.get_journal(jid)
+
+
+@app.get("/api/engagements/{eid}/gl/journals/{jid}")
+def gl_journal(eid: int, jid: int, user=Depends(current_user)):
+    _eng(eid)
+    return _journal(eid, jid)
+
+
+@app.put("/api/engagements/{eid}/gl/journals/{jid}")
+def gl_update_journal(eid: int, jid: int, body: JournalIn, user=Depends(require("edit"))):
+    _open(eid)
+    j = _journal(eid, jid)
+    if j["status"] != "draft":
+        raise HTTPException(409, "A posted entry cannot be changed")
+    _gl_call(gl.update_draft, jid, body.date, body.description, body.reference, [ln.model_dump() for ln in body.lines],
+             user["username"])
+    return gl.get_journal(jid)
+
+
+@app.post("/api/engagements/{eid}/gl/journals/{jid}/post")
+def gl_post_journal(eid: int, jid: int, user=Depends(require("approve"))):
+    _open(eid)
+    if _journal(eid, jid)["status"] != "draft":
+        raise HTTPException(409, "Entry is already posted")
+    _gl_call(gl.post_journal, jid, user["username"])
+    return gl.get_journal(jid)
+
+
+@app.put("/api/engagements/{eid}/gl/journals/{jid}/explanation")
+def gl_explanation(eid: int, jid: int, body: ExplanationIn, user=Depends(require("edit"))):
+    _open(eid)
+    _journal(eid, jid)
+    gl.set_explanation(jid, body.text, user["username"])
+    return gl.get_journal(jid)
+
+
+@app.post("/api/engagements/{eid}/gl/journals/{jid}/attachments")
+def gl_attach(eid: int, jid: int, file: UploadFile = File(...), user=Depends(require("edit"))):
+    _open(eid)
+    _journal(eid, jid)
+    name = _safe_name(file.filename)
+    ext = Path(name).suffix.lower()
+    if ext not in GL_ATTACH:
+        raise HTTPException(400, f"{name}: only PDF, PNG or JPEG files can be attached")
+    data = file.file.read()
+    if not data:
+        raise HTTPException(400, f"{name}: empty file")
+    if len(data) > config.MAX_PDF_BYTES:
+        raise HTTPException(413, f"{name}: exceeds size limit")
+    mime, magics = GL_ATTACH[ext]
+    head = data[:1024].lstrip() if ext == ".pdf" else data
+    if not any(head.startswith(m) for m in magics):
+        raise HTTPException(400, f"{name}: file content does not match its type")
+    sha = hashlib.sha256(data).hexdigest()
+    folder = config.UPLOAD_DIR / f"E{eid}" / "gl"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{uuid.uuid4().hex}{ext}"
+    path.write_bytes(data)
+    os.chmod(path, stat.S_IRUSR | stat.S_IRGRP)   # originals are preserved read-only
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO gl_attachments(journal_id,original_name,stored_path,sha256,size,mime,uploaded_by,uploaded_at) "
+                        "VALUES (?,?,?,?,?,?,?,?)", (jid, name, str(path), sha, len(data), mime, user["username"], db.now()))
+        db.log(user["username"], eid, "journal", jid, "attach", note=f"{name} sha256={sha}", c=c)
+    return {"id": cur.lastrowid, "name": name, "sha256": sha}
+
+
+@app.get("/api/engagements/{eid}/gl/attachments/{aid}")
+def gl_attachment(eid: int, aid: int, user=Depends(current_user)):
+    a = db.q1("SELECT a.*, j.engagement_id FROM gl_attachments a JOIN gl_journals j ON j.id=a.journal_id WHERE a.id=?", (aid,))
+    if not a or a["engagement_id"] != eid:
+        raise HTTPException(404, "Attachment not found")
+    return FileResponse(a["stored_path"], filename=a["original_name"], media_type=a["mime"])
+
+
+@app.get("/api/engagements/{eid}/gl/dashboard")
+def gl_dashboard(eid: int, start: date | None = None, end: date | None = None, user=Depends(current_user)):
+    e = _eng(eid)
+    start = start or date.fromisoformat(e["fy_start"])
+    end = end or date.fromisoformat(e["fy_end"])
+    return _gl_call(gl.dashboard, eid, start, end)
 
 
 # ------------------------------------------------------------------------------------------- static
