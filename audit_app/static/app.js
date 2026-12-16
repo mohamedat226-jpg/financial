@@ -98,7 +98,12 @@ async function render() {
   $("#userPill").textContent = `${S.user.full_name} · ${S.user.role}`;
   $("#aiPill").textContent = S.user.ai_available ? t("aiOn") : t("aiOff");
   const h = location.hash.slice(1).split("/");
-  if (h[0] === "e" && h[1]) { S.eid = +h[1]; S.tab = h[2] || "setup"; S.invoiceId = h[3] ? +h[3] : S.invoiceId; return renderEngagement(app); }
+  if (h[0] === "e" && h[1]) {
+    S.eid = +h[1]; S.tab = h[2] || "setup";
+    if (S.tab === "review") S.invoiceId = h[3] ? +h[3] : S.invoiceId;
+    S.glPath = S.tab === "gl" ? h.slice(3) : [];
+    return renderEngagement(app);
+  }
   if (h[0] === "users") return renderUsers(app);
   S.eid = null; clearInterval(S.poll);
   return renderHome(app);
@@ -154,7 +159,7 @@ async function renderHome(app) {
 }
 
 /* ---------------------------------------------------------------------------------- engagement */
-const TABS = ["setup", "extraction", "dashboard", "findings", "review", "exports", "trail"];
+const TABS = ["setup", "extraction", "dashboard", "findings", "review", "gl", "exports", "trail"];
 async function loadEng() {
   S.eng = await api("GET", `/api/engagements/${S.eid}`);
   const d = await api("GET", `/api/engagements/${S.eid}/rows`);
@@ -169,7 +174,7 @@ async function renderEngagement(app) {
   $$(".tab").forEach((b) => b.addEventListener("click", () => (location.hash = `e/${S.eid}/${b.dataset.tab}${b.dataset.tab === "review" && S.invoiceId ? "/" + S.invoiceId : ""}`)));
   destroyCharts();
   const v = $("#view");
-  ({ setup: viewSetup, extraction: viewExtraction, dashboard: viewDashboard, findings: viewFindings, review: viewReview, exports: viewExports, trail: viewTrail }[S.tab] || viewSetup)(v);
+  ({ setup: viewSetup, extraction: viewExtraction, dashboard: viewDashboard, findings: viewFindings, review: viewReview, gl: viewGl, exports: viewExports, trail: viewTrail }[S.tab] || viewSetup)(v);
   clearInterval(S.poll);
   if (S.progress.queued || S.progress.processing) S.poll = setInterval(pollProgress, 1500);
 }
@@ -590,7 +595,7 @@ function viewExports(v) {
 async function viewTrail(v) {
   const log = await api("GET", `/api/engagements/${S.eid}/audit-log?limit=2000`);
   v.innerHTML = `<div class="card"><h3>${t("trail")}</h3><div class="table-wrap" style="max-height:75vh"><table class="t"><thead><tr><th>Time (UTC)</th><th>User</th><th>Entity</th><th>Action</th><th>Field</th><th>Old</th><th>New</th><th>Note</th></tr></thead><tbody>
-    ${log.map((l) => `<tr><td class="small mono">${esc(l.ts.replace("T", " ").slice(0, 19))}</td><td>${esc(l.user)}</td><td>${esc(l.entity)} ${l.entity_id ? (l.entity === "invoice" ? `<a href="#e/${S.eid}/review/${l.entity_id}">#${l.entity_id}</a>` : `#${l.entity_id}`) : ""}</td>
+    ${log.map((l) => `<tr><td class="small mono">${esc(l.ts.replace("T", " ").slice(0, 19))}</td><td>${esc(l.user)}</td><td>${esc(l.entity)} ${l.entity_id ? (l.entity === "invoice" ? `<a href="#e/${S.eid}/review/${l.entity_id}">#${l.entity_id}</a>` : l.entity === "journal" ? `<a href="#e/${S.eid}/gl/journals/${l.entity_id}">#${l.entity_id}</a>` : `#${l.entity_id}`) : ""}</td>
     <td>${esc(l.action)}</td><td>${esc(l.field || "")}</td><td class="small" dir="auto">${esc(l.old_value || "")}</td><td class="small" dir="auto">${esc(l.new_value || "")}</td><td class="small">${esc(l.note || "")}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 
