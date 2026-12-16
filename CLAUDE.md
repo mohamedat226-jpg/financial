@@ -35,6 +35,18 @@ FastAPI backend + single-page UI (vanilla JS, EN/AR with RTL) in `audit_app/`. T
 14. **Report after each phase:** commands run with exit codes, files changed, errors and fixes, and acceptance
     criteria with evidence (pass/fail).
 
+## Masar ERP (`erp_app/`)
+A separate accounting application (the owner approved it as its own folder): FastAPI + vanilla JS, its own SQLite database
+(`ERP_DATA_DIR`, default `data/erp/`), users and roles (viewer, accountant, financial_manager, admin). It shares no code or data
+with `audit_app`. The ledger rules of principle 13 apply, plus:
+- Maker-checker: posting needs the `post` permission (financial_manager or admin) and is refused (403) to anyone who created the
+  entry or changed its draft. There is no exemption for admin.
+- A posted entry is corrected only by a reversing entry (a draft that swaps debits and credits and must itself be posted).
+- Reports (trial balance, general ledger, income statement, balance sheet, VAT summary, dashboard) use posted entries only.
+  No year-end closing entries exist yet: earlier years' profit appears on its own balance-sheet line.
+- The VAT summary is a ledger figure, not the ZATCA return. Never present it as the return.
+- Every UI string needs `en` and `ar` entries in `erp_app/static/i18n.js` (checked by `tests/test_erp_ui.py`).
+
 ## Commands
 - Install: `pip install -r requirements.txt`
 - Run: `AUDIT_ADMIN_PASSWORD='…' python -m uvicorn audit_app.api:app --port 8000` (or `./run.sh`)
@@ -44,5 +56,7 @@ FastAPI backend + single-page UI (vanilla JS, EN/AR with RTL) in `audit_app/`. T
 - ZATCA QR: `python -m pytest tests/test_zatca_qr.py -v`
 - Full integration: `python -m pytest tests/test_e2e.py -v`
 - General ledger: `python -m pytest tests/test_gl.py -v`
+- Masar ERP: run `ERP_ADMIN_PASSWORD='…' python -m uvicorn erp_app.api:app --port 8001` (or `./run_erp.sh`);
+  tests `python -m pytest tests/test_erp.py tests/test_erp_ui.py -v`
 - CI: `.github/workflows/ci.yml` runs the suite on Python 3.11 and 3.13 for every pull request and push to `main`,
   with OpenCV and LibreOffice installed so the QR and Excel recalculation tests cannot silently skip.

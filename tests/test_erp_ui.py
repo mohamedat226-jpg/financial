@@ -1,0 +1,50 @@
+"""Masar ERP UI strings: every key used by erp.js exists in English and Arabic, and the two languages have the same keys."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+STATIC = Path(__file__).resolve().parents[1] / "erp_app" / "static"
+JS = (STATIC / "erp.js").read_text(encoding="utf-8")
+I18N = (STATIC / "i18n.js").read_text(encoding="utf-8")
+
+
+if not shutil.which("node"):
+    pytest.skip("node is needed to read i18n.js", allow_module_level=True)
+_KEYS = json.loads(subprocess.run(
+    ["node", "-e", f"{I18N}\nconsole.log(JSON.stringify({{en: Object.keys(I18N.en), ar: Object.keys(I18N.ar)}}))"],
+    capture_output=True, text=True, check=True).stdout)
+EN, AR = set(_KEYS["en"]), set(_KEYS["ar"])
+# keys built at run time from data values (statuses, types, roles …)
+DYNAMIC = {
+    "st_": ("draft", "posted"), "src_": ("manual", "reversal"), "role_": ("viewer", "accountant", "financial_manager", "admin"),
+    "type_": ("asset", "liability", "equity", "revenue", "expense"),
+    "sub_": ("cash", "receivable", "payable", "inventory", "vat_input", "vat_output", "cost_of_sales"),
+    "act_": ("create", "update_draft", "post", "explanation", "attach"),
+}
+
+
+def test_same_keys_in_both_languages():
+    assert EN - AR == set() and AR - EN == set()
+
+
+def test_every_literal_key_is_translated():
+    used = set(re.findall(r"\bt[f]?\(\"([A-Za-z_]+)\"", JS))
+    used |= set(re.findall(r"(?:stat|kpi|stmtSum|stmtHead|empty)\((?:\"k-[a-z]+\", )?\"([A-Za-z]+)\"", JS))
+    used |= set(re.findall(r"\[\"([a-zA-Z]+)\", (?:iso|esc|t\(|j\.|`|num)", JS))            # meta cards
+    used |= {k for k in re.findall(r"\"([a-zA-Z]+)\"", " ".join(re.findall(r"const NAV = \[(.*?)\];", JS, re.S))) if k not in
+             {"dashboard", "accounts", "journals", "ledger", "income", "vat", "settings", "users", "grid", "tree", "book", "scale",
+              "chart", "sheet", "percent", "building", "manage_users"}} | {"dashboard", "accounts", "journals", "users"}
+    used |= set(re.findall(r"\"(need[A-Z][a-zA-Z]+|oneSide|unbalanced)\"", JS))
+    missing = sorted(k for k in used if k not in EN and not k.endswith("_"))   # "st_" + … are checked below
+    assert not missing, missing
+
+
+def test_dynamic_keys_are_translated():
+    missing = [p + v for p, vals in DYNAMIC.items() for v in vals if p + v not in EN]
+    assert not missing, missing

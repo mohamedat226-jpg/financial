@@ -6,6 +6,11 @@ audit checks, and populates the auditor's own Excel working paper **without chan
 formulas or formatting**. Every value is traceable to its PDF page and location, and AI-extracted data is
 kept distinct from auditor-confirmed data.
 
+> **Masar ERP** – this repository also holds a separate accounting application in [`erp_app/`](erp_app/):
+> chart of accounts, journal entries with maker-checker posting and reversals, general ledger, trial balance,
+> income statement, balance sheet and a ledger VAT summary (Arabic / English). Start it with
+> `ERP_ADMIN_PASSWORD='…' ./run_erp.sh` and open http://localhost:8001. It has its own database and users.
+
 ## Documentation
 
 * [Arabic user guide for the audit team](docs/USER_GUIDE_AR.md) (دليل الاستخدام بالعربية)
