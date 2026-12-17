@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "cinematic-skill": {
+      "source": {
+        "source": "github",
+        "repo": "Moh4696/cinematic-skill"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "cinematic-skill@cinematic-skill": true
+  }
+}
