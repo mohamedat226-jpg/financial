@@ -77,3 +77,27 @@ jobs:
           cd deploy/pricing
           docker compose up -d --build --wait --wait-timeout 90 app
           docker compose exec -T app python -m pricing_app.backup create /tmp/backup
+
+  pricing-windows:
+    name: Pricing app on Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Start with the double-click launcher
+        shell: pwsh
+        run: |
+          Start-Process cmd -ArgumentList '/c start_pricing.bat > launcher.log 2>&1' -WindowStyle Hidden
+          $ok = $false
+          foreach ($i in 1..90) {
+            try { $ok = (Invoke-RestMethod http://127.0.0.1:8002/healthz -TimeoutSec 2).ok; break } catch { Start-Sleep 2 }
+          }
+          (Get-Content launcher.log) -replace "password '.*?'", "password '***'"
+          if (-not $ok) { exit 1 }
+      - name: Tests
+        run: |
+          .venv\Scripts\python.exe -m pip install -q pytest httpx
+          .venv\Scripts\python.exe -m pytest tests/test_pricing_app.py -q
