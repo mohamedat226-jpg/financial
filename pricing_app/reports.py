@@ -192,8 +192,8 @@ def _quote_body(d: Doc, q: dict, items: list[dict]):
                 [d.t("VAT", "ضريبة القيمة المضافة"), "", f"{p['vat_rate']}%", money(t["one_time_vat"])],
                 [d.t("One-time total including VAT", "إجمالي المرة الواحدة شامل الضريبة"), "", "", money(t["one_time_total"])]], [.46, .14, .2, .2], (1, 2, 3), (n, n + 2))
     d.h("Total contract value", "إجمالي قيمة العقد")
-    d.table(None, [[d.t(f"{q['contract_months']} months × {money(q['monthly_total'])} + one-time {money(q['one_time_total'])}, including VAT",
-                        f"{q['contract_months']} شهر × {money(q['monthly_total'])} + لمرة واحدة {money(q['one_time_total'])}، شامل الضريبة"),
+    d.table(None, [[d.t(f"Contract months {q['contract_months']} × monthly total {money(q['monthly_total'])} + one-time fees {money(q['one_time_total'])}, including VAT",
+                        f"مدة العقد بالأشهر {q['contract_months']} × الإجمالي الشهري {money(q['monthly_total'])} + أتعاب المرة الواحدة {money(q['one_time_total'])}، شامل الضريبة"),
                     f"{money(q['contract_total'])} {sar}"]], [.7, .3], (1,), (0,), 10)
     d.h("Payment terms", "شروط الدفع")
     d.add(d.p(q[f"payment_terms_{L}"], 9))

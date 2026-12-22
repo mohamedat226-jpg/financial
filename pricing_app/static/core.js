@@ -8,13 +8,22 @@ const L = o => !o ? '—' : (o[LANG] ?? o['name_' + LANG] ?? '—');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = v => v == null ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = v => v == null ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
-const when = s => s ? `<bdi dir="ltr" style="white-space:nowrap">${new Date(s).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</bdi>` : '—';
+const when = s => s ? `<bdi style="white-space:nowrap">${new Date(s).toLocaleString(isAr() ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</bdi>` : '—';
+const pct = v => ltr(num(v) + '%');
+const person = n => n === 'System Administrator' ? t('r_admin') : n; // name given to the first user until they enter their own
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ltr = s => `<bdi dir="ltr">${esc(s ?? '—')}</bdi>`;
 const root = () => $('#root');
 function applyLang() { document.documentElement.lang = LANG; document.documentElement.dir = isAr() ? 'rtl' : 'ltr'; }
 function flipLang() { LANG = isAr() ? 'en' : 'ar'; store.set('masar_lang', LANG); applyLang(); }
 applyLang();
+/* Browser validation messages follow the browser's language, so the page supplies its own. */
+function invalidText(el) {
+  const v = el.validity;
+  return v.valueMissing ? t('v_required') : v.rangeUnderflow ? `${t('v_min')} ${el.min}` : v.rangeOverflow ? `${t('v_max')} ${el.max}` : v.badInput || v.stepMismatch ? t('v_number') : v.tooShort ? `${t('v_short')} ${el.minLength}` : t('v_bad');
+}
+document.addEventListener('invalid', e => { e.target.setCustomValidity(''); e.target.setCustomValidity(invalidText(e.target)); }, true);
+for (const k of ['input', 'change']) document.addEventListener(k, e => e.target.setCustomValidity?.(''), true);
 
 let toastTimer;
 function toast(msg, bad) { const e = $('#toast'); e.textContent = msg; e.className = 'toast' + (bad ? ' bad' : ''); e.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { e.hidden = true; }, bad ? 7000 : 3000); }
@@ -104,7 +113,7 @@ function questionnaire(host, cfg) {
   const banks = () => {
     const tot = cfg.banks.reduce((s, b) => s + (b.incoming || 0) + (b.outgoing || 0), 0), full = cfg.banks.every(b => b.incoming != null && b.outgoing != null);
     return `<h3>${t('bankTable')}</h3><p class="small mute">${t('bankHint')}</p><div class="scroll"><table><thead><tr><th>${t('bankName')}</th><th>${t('last4')}</th><th>${t('currency')}</th><th class="n">${t('incoming')}</th><th class="n">${t('outgoing')}</th><th class="n">${t('movTotal')}</th><th></th></tr></thead><tbody>
-    ${cfg.banks.map((b, i) => `<tr data-b="${i}">${['bank_name', 'account_masked', 'currency'].map(k => `<td><input data-k="${k}" value="${esc(b[k] ?? '')}" ${k === 'currency' ? 'maxlength="3" size="4" dir="ltr"' : k === 'account_masked' ? 'maxlength="8" size="6" dir="ltr"' : ''} aria-label="${k}"></td>`).join('')}${['incoming', 'outgoing'].map(k => `<td><input class="n" type="number" min="0" step="1" data-k="${k}" value="${b[k] ?? ''}" aria-label="${k}"></td>`).join('')}<td class="n">${b.incoming == null || b.outgoing == null ? '—' : num(b.incoming + b.outgoing)}</td><td><button type="button" class="link" data-delbank="${i}">${t('remove')}</button></td></tr>`).join('')}
+    ${cfg.banks.map((b, i) => `<tr data-b="${i}">${['bank_name', 'account_masked', 'currency'].map(k => `<td><input data-k="${k}" value="${esc(b[k] ?? '')}" ${k === 'currency' ? 'maxlength="3" size="4" dir="ltr"' : k === 'account_masked' ? 'maxlength="8" size="6" dir="ltr"' : ''} aria-label="${t({ bank_name: 'bankName', account_masked: 'last4', currency: 'currency' }[k])}"></td>`).join('')}${['incoming', 'outgoing'].map(k => `<td><input class="n" type="number" min="0" step="1" data-k="${k}" value="${b[k] ?? ''}" aria-label="${t(k)}"></td>`).join('')}<td class="n">${b.incoming == null || b.outgoing == null ? '—' : num(b.incoming + b.outgoing)}</td><td><button type="button" class="link" data-delbank="${i}">${t('remove')}</button></td></tr>`).join('')}
     ${cfg.banks.length ? `<tr class="sum"><td colspan="5">${t('total')} <span data-inc ${full ? 'hidden' : ''}>(${t('incomplete')})</span></td><td class="n">${num(tot)}</td><td></td></tr>` : ''}</tbody></table></div><button type="button" data-addbank style="margin-top:10px">${t('addBank')}</button>`;
   };
   const draw = () => {
@@ -129,7 +138,7 @@ function questionnaire(host, cfg) {
     const int = () => el.value === '' ? null : Number(el.value);
     if (tr) {
       const row = cfg.banks[+tr.dataset.b], k = el.dataset.k; row[k] = el.type === 'number' ? int() : el.value.trim();
-      if (!el.checkValidity()) return toast(el.validationMessage, true);
+      if (!el.checkValidity()) return toast(invalidText(el), true);
       if (el.type === 'number') {   // refresh the totals in place so the keyboard focus is not lost
         $('td:nth-child(6)', tr).textContent = row.incoming == null || row.outgoing == null ? '—' : num(row.incoming + row.outgoing);
         $('[data-inc]', host).hidden = cfg.banks.every(b => b.incoming != null && b.outgoing != null);
@@ -137,7 +146,7 @@ function questionnaire(host, cfg) {
       }
       if (cfg.banks.every(b => b.bank_name && /^[A-Za-z]{3}$/.test(b.currency))) { bankDirty = true; queue(); } else state(t('bankNeedsName'));
     } else if (el.dataset.a) {
-      if (!el.checkValidity()) return toast(el.validationMessage, true);
+      if (!el.checkValidity()) return toast(invalidText(el), true);
       set(el.dataset.a, el.type === 'number' ? int() : el.value.trim() || null);
       if (el.tagName === 'SELECT') { draw(); state(t('saving')); $(`[data-a="${el.dataset.a}"]`, host)?.focus(); }
     }

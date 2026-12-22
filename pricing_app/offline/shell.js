@@ -1,15 +1,15 @@
 /* Hosts the app's Python code in this page (Pyodide) and answers its /api calls. Data is kept in this browser's IndexedDB. */
 'use strict';
 const OFF = {
-  loading: ['Starting the program…', 'جارٍ تشغيل البرنامج…'], welcome: ['First use on this browser', 'أول تشغيل على هذا المتصفح'],
-  choose: ['Choose a password for the user "admin" (8 characters or more). It cannot be recovered if you forget it.', 'اختر كلمة مرور للمستخدم admin (8 أحرف أو أكثر). لا يمكن استرجاعها إذا نسيتها.'],
-  begin: ['Start', 'ابدأ'], or: ['Moving from another device? Restore a backup file instead.', 'تنتقل من جهاز آخر؟ استعد نسخة احتياطية بدلًا من ذلك.'], restore: ['Restore a backup', 'استعادة نسخة احتياطية'],
+  loading: ['Starting the program…', 'جارٍ تشغيل البرنامج…'], restore: ['Restore a backup', 'استعادة نسخة احتياطية'], pick: ['Choose the user', 'اختر المستخدم'], switch: ['Switch user', 'تبديل المستخدم'],
+  replace: ['The backup replaces all data now in this browser. A copy of the current data is saved to your downloads first.', 'ستحل النسخة الاحتياطية محل جميع البيانات الحالية في هذا المتصفح، وستُحفظ أولًا نسخة من البيانات الحالية في مجلد التنزيلات.'],
   badBackup: ['This file is not a backup of this program', 'هذا الملف ليس نسخة احتياطية من البرنامج'], bar: ['Data is saved in this browser only.', 'البيانات محفوظة في هذا المتصفح فقط.'], backup: ['Save a backup', 'حفظ نسخة احتياطية'],
   never: ['No backup yet', 'لا توجد نسخة احتياطية بعد'], last: ['Last backup:', 'آخر نسخة:'], other: ['The program is already open in another tab. Use that tab, or close it and reload this page.', 'البرنامج مفتوح في نافذة أخرى. استخدمها، أو أغلقها ثم أعد تحميل هذه الصفحة.'],
   old: ['This browser cannot run the program. Use a recent Chrome or Edge on a computer.', 'هذا المتصفح لا يستطيع تشغيل البرنامج. استخدم إصدارًا حديثًا من Chrome أو Edge على الكمبيوتر.'],
   noSave: ['The browser refused to save the last change. Save a backup now and free up disk space.', 'رفض المتصفح حفظ آخر تغيير. احفظ نسخة احتياطية الآن ووفّر مساحة على القرص.'],
   noLink: ['Client links need the program on a server. Fill in the questionnaire here with the client instead.', 'روابط العملاء تحتاج إلى تشغيل البرنامج على خادم. عبّئ الاستبيان هنا مع العميل بدلًا من ذلك.'],
 };
+window.I18N.logout = OFF.switch;
 for (const k in OFF) window.I18N['off_' + k] = OFF[k];
 const ot = k => t('off_' + k);
 
@@ -67,25 +67,37 @@ window.fetch = async (url, opts = {}) => {
 window.addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
 const panel = html => { root().innerHTML = `<div class="login"><form><div><img src="/static/logo.png" alt=""><h1>${t('brand')}</h1><p class="mute" style="margin:4px 0 0">${t('brandSub')}</p></div>${html}</form></div>`; $('form').onsubmit = e => e.preventDefault(); };
+function saveBackup() {
+  const r = bridge.make_backup(), name = JSON.parse(r.get(0)).name, a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytesOf(r.get(1))])); r.destroy(); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000); store.set('masar_backup', new Date().toISOString()); bar();
+}
+function restoreBackup(file) {
+  const d = dialog(`<h2>${ot('restore')}</h2><p>${ot('replace')}</p><div class="acts"><button class="pri" data-go>${ot('restore')}</button><button data-x>${t('cancel')}</button></div>`);
+  $('[data-x]', d).onclick = () => d.close();
+  $('[data-go]', d).onclick = async e => {
+    e.target.disabled = true;
+    saveBackup();
+    const data = new Uint8Array(await file.arrayBuffer());
+    try { bridge.restore(data); } catch (x) { console.error(x); d.close(); return toast(ot('badBackup'), true); }
+    await persist(); store.set('masar_token', null); store.set('masar_user', null); location.hash = ''; location.reload();
+  };
+}
 function bar() {
   let b = $('#offbar'); if (!b) { b = document.createElement('div'); b.id = 'offbar'; document.body.append(b); }
   const last = store.get('masar_backup');
-  b.innerHTML = `<span>${ot('bar')} ${last ? `${ot('last')} ${when(last)}` : ot('never')}</span><button>${ot('backup')}</button>`;
-  $('button', b).onclick = e => act(e.target, async () => {
-    const r = bridge.make_backup(), name = JSON.parse(r.get(0)).name, a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytesOf(r.get(1))])); r.destroy(); a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000); store.set('masar_backup', new Date().toISOString()); bar();
-  });
+  b.innerHTML = `<span>${ot('bar')} ${last ? `${ot('last')} ${when(last)}` : ot('never')}</span><button data-save>${ot('backup')}</button><button data-restore>${ot('restore')}</button><input type="file" id="rf" accept=".gz" hidden>`;
+  $('[data-save]', b).onclick = e => act(e.target, async () => saveBackup());
+  $('[data-restore]', b).onclick = () => $('#rf').click();
+  $('#rf').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreBackup(f); };
 }
 const flip = flipLang; flipLang = () => { flip(); if ($('#offbar')) bar(); };
-async function open() { navigator.storage?.persist?.(); bar(); await boot(); }
-function setup() {
-  panel(`<h2 style="margin:0">${ot('welcome')}</h2><p style="margin:0">${ot('choose')}</p>${field({ name: 'password', label: t('password'), type: 'password', required: 1, attrs: 'dir="ltr" minlength="8" autocomplete="new-password" autofocus' })}<button class="pri">${ot('begin')}</button><p class="small mute" style="margin:0">${ot('or')}</p><button type="button" id="rs">${ot('restore')}</button><input type="file" id="rf" accept=".gz" hidden><button type="button" class="link" id="lang">${isAr() ? 'English' : 'العربية'}</button>`);
-  $('#lang').onclick = () => { flipLang(); setup(); };
-  $('form').onsubmit = async e => { e.preventDefault(); const p = formData(e.target).password; if (p.length < 8) return toast(ot('choose'), true); $('.pri').disabled = true;
-    bridge.start(p); await persist(); store.set('masar_token', (await api('POST', '/api/login', { username: 'admin', password: p })).token); await open(); };
-  $('#rs').onclick = () => $('#rf').click();
-  $('#rf').onchange = async e => { try { bridge.restore(new Uint8Array(await e.target.files[0].arrayBuffer())); } catch { toast(ot('badBackup'), true); setTimeout(() => location.reload(), 3000); return; } await persist(); store.set('masar_token', null); await open(); };
-}
+/* There are no passwords in this version: the page opens as the last user, and "Switch user" lists the others. */
+async function openAs(id) { store.set('masar_token', bridge.open_session(id)); store.set('masar_user', id); await persist(); await boot(); }
+loginView = () => {
+  panel(`<h2 style="margin:0">${ot('pick')}</h2>${JSON.parse(bridge.users()).map(u => `<button type="button" data-u="${u.id}">${esc(person(u.full_name))} – ${t('r_' + u.role)}</button>`).join('')}<button type="button" class="link" id="lang">${isAr() ? 'English' : 'العربية'}</button>`);
+  $('#lang').onclick = () => { flipLang(); loginView(); };
+  $$('[data-u]').forEach(b => { b.onclick = () => { location.hash = ''; openAs(+b.dataset.u); }; });
+};
 async function startOffline() {
   panel(`<p id="ld" role="status">${ot('loading')}</p>`);
   if (typeof DecompressionStream === 'undefined' || !window.indexedDB) { $('#ld').textContent = ot('old'); return; }
@@ -101,8 +113,10 @@ async function startOffline() {
     py.runPython("import sys; sys.path.insert(0, '/app')");
     bridge = py.pyimport('pricing_app.offline.bridge');
   } catch (e) { console.error(e); $('#ld').textContent = ot('old'); return; }
-  if (!bridge.has_data()) return setup();
-  bridge.start(); await open();
+  bridge.start(); await persist();
+  navigator.storage?.persist?.(); bar();
+  try { await api('GET', '/api/me'); } catch { const all = JSON.parse(bridge.users()), last = all.find(u => u.id === +store.get('masar_user')); return openAs((last || all[0]).id); }
+  await boot();
 }
 document.removeEventListener('DOMContentLoaded', boot);
 document.addEventListener('DOMContentLoaded', startOffline);

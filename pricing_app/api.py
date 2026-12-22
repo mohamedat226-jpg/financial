@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import catalog as cat, config, db, pricing, questionnaire as qn, reports, security, service, workload
+from . import catalog as cat, config, db, labels, pricing, questionnaire as qn, reports, security, service, workload
 from .errors import AppError, not_found
 from .security import client_for, current_user, require
 
@@ -51,8 +51,8 @@ async def _dup(_r: Request, _e: sqlite3.IntegrityError):
 
 @app.exception_handler(RequestValidationError)
 async def _invalid(_r: Request, e: RequestValidationError):
-    f = ".".join(str(x) for x in e.errors()[0]["loc"][1:])
-    return JSONResponse(AppError(422, f"Invalid value: {f}", f"قيمة غير صحيحة: {f}").body(), 422)
+    f = str(next((x for x in reversed(e.errors()[0]["loc"][1:]) if isinstance(x, str)), ""))
+    return JSONResponse(AppError(422, f"Invalid value: {labels.field(f, 0)}", f"قيمة غير صحيحة: {labels.field(f, 1)}").body(), 422)
 
 
 @app.middleware("http")
@@ -98,6 +98,22 @@ def logout(user=Depends(current_user)):
 @app.get("/api/me")
 def me(user=Depends(current_user)):
     return {k: user[k] for k in ("id", "username", "full_name", "role")} | {"permissions": sorted(user["perms"])}
+
+
+class NameIn(BaseModel):
+    full_name: str = Field(min_length=1, max_length=120)
+
+
+@app.put("/api/me")
+def change_name(b: NameIn, user=Depends(current_user)):
+    name = b.full_name.strip()
+    if not name:
+        raise AppError(422, "Name is required", "الاسم مطلوب")
+    if name != user["full_name"]:
+        with db.tx() as c:
+            c.execute("UPDATE users SET full_name=? WHERE id=?", (name, user["id"]))
+            db.log(user["username"], "user", user["id"], "name", field="full_name", old=user["full_name"], new=name)
+    return {"ok": True}
 
 
 @app.post("/api/me/password")
@@ -937,8 +953,7 @@ def quotes_xlsx(lang: Lang = "ar", user=Depends(require("view_quotes"))):
     ar = lang == "ar"
     heads = [("Reference", "رقم العرض"), ("Client", "العميل"), ("Status", "الحالة"), ("Date", "التاريخ"), ("Valid until", "سارٍ حتى"), ("Monthly (excl. VAT)", "الشهري (دون الضريبة)"),
              ("Monthly (incl. VAT)", "الشهري (شامل الضريبة)"), ("One-time (incl. VAT)", "لمرة واحدة (شامل الضريبة)"), ("Contract value (incl. VAT)", "قيمة العقد (شاملة الضريبة)")]
-    names = {"draft": "مسودة", "pending_approval": "بانتظار الاعتماد", "approved": "معتمد", "sent": "مُرسل", "accepted": "مقبول", "rejected": "مرفوض", "superseded": "ملغى / مستبدل"}
-    rows = [[q["reference"], q["client"], names[q["status"]] if ar else q["status"].replace("_", " "), q["quote_date"], q["valid_until"], D(q["monthly_fee"]), D(q["monthly_total"]),
+    rows = [[q["reference"], q["client"], cat.QUOTE_STATUSES[q["status"]][ar], q["quote_date"], q["valid_until"], D(q["monthly_fee"]), D(q["monthly_total"]),
              D(q["one_time_total"]), D(q["contract_total"])] for q in quotes(None, user)]
     return _file(reports.table_xlsx("عروض الأسعار" if ar else "Quotes", [h[ar] for h in heads], rows, lang), "quotes", "xlsx")
 
@@ -949,21 +964,25 @@ def _audit(client_id: int | None, search: str | None, limit: int) -> list[dict]:
         cond.append("a.client_id=?")
         args.append(client_id)
     if search:
-        cond.append("(a.user LIKE ? OR a.entity LIKE ? OR a.action LIKE ? OR a.field LIKE ? OR c.name LIKE ?)")
-        args += [f"%{search}%"] * 5
+        codes = labels.codes_matching(search)
+        marks = ",".join("?" * len(codes))
+        cond.append(f"(a.user LIKE ? OR c.name LIKE ? OR a.entity IN ({marks}) OR a.action IN ({marks}) OR a.field IN ({marks}) OR a.entity_id IN ({marks}))")
+        args += [f"%{search}%"] * 2 + codes * 4
     return db.q(f"SELECT a.*,c.name client FROM audit_logs a LEFT JOIN clients c ON c.id=a.client_id WHERE {' AND '.join(cond)} ORDER BY a.id DESC LIMIT ?", [*args, limit])
 
 
 @app.get("/api/audit")
-def audit(client_id: int | None = None, search: str | None = None, user=Depends(require("view_audit"))):
-    return _audit(client_id, search, 300)
+def audit(client_id: int | None = None, search: str | None = None, lang: Lang = "ar", user=Depends(require("view_audit"))):
+    return labels.audit(_audit(client_id, search, 300), lang)
 
 
 @app.get("/api/reports/audit.xlsx")
 def audit_xlsx(client_id: int | None = None, search: str | None = None, lang: Lang = "ar", user=Depends(require("view_audit"))):
-    keys = ["ts", "user", "client", "entity", "entity_id", "action", "field", "old_value", "new_value", "note"]
-    rows = [[(r[k][:2000] if isinstance(r[k], str) else r[k]) for k in keys] for r in _audit(client_id, search, 50_000)]
-    return _file(reports.table_xlsx("Audit", keys, rows, "en"), "audit-trail", "xlsx")
+    cols = [("ts", "Time (UTC)", "الوقت (UTC)"), ("user", "User", "المستخدم"), ("client", "Client", "العميل"), ("action", "Action", "الإجراء"), ("field", "Item", "البند"),
+            ("before", "Before", "قبل"), ("after", "After", "بعد"), ("note", "Note", "ملاحظة")]
+    i = int(lang == "ar")
+    rows = [[(r[k] or "")[:19].replace("T", " ") if k == "ts" else (r[k] or "")[:2000] for k, *_ in cols] for r in labels.audit(_audit(client_id, search, 50_000), lang)]
+    return _file(reports.table_xlsx(("Audit trail", "سجل التدقيق")[i], [c[1 + i] for c in cols], rows, lang), "audit-trail", "xlsx")
 
 
 # ------------------------------------------------------------------------------------- static pages

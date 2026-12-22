@@ -7,12 +7,12 @@ from __future__ import annotations
 from .errors import AppError
 
 SECTIONS = {
-    "system": ("Accounting System", "النظام المحاسبي"), "sales": ("Sales Transactions", "عمليات المبيعات"),
-    "purchases": ("Purchase Transactions", "عمليات المشتريات"), "bank": ("Bank Transactions", "العمليات البنكية"),
-    "payroll": ("Employees & Payroll", "الموظفون والرواتب"), "inventory": ("Inventory", "المخزون"),
-    "assets": ("Fixed Assets", "الأصول الثابتة"), "cash": ("Cash & Petty Cash", "النقدية والعهد"),
-    "journals": ("Journal Entries & Reconciliations", "القيود والتسويات"),
-    "other": ("Other Requirements", "متطلبات محاسبية أخرى"), "tax": ("Tax & Compliance", "الامتثال الضريبي والزكوي"),
+    "system": ("Accounting system", "النظام المحاسبي"), "sales": ("Sales transactions", "عمليات المبيعات"),
+    "purchases": ("Purchase transactions", "عمليات المشتريات"), "bank": ("Bank transactions", "العمليات البنكية"),
+    "payroll": ("Employees & payroll", "الموظفون والرواتب"), "inventory": ("Inventory", "المخزون"),
+    "assets": ("Fixed assets", "الأصول الثابتة"), "cash": ("Cash & petty cash", "النقدية والعهد"),
+    "journals": ("Journal entries & reconciliations", "القيود والتسويات"),
+    "other": ("Other requirements", "متطلبات محاسبية أخرى"), "tax": ("Tax & compliance", "الامتثال الضريبي والزكوي"),
 }
 
 SYSTEMS = ["Odoo", "QuickBooks", "Zoho Books", "Xero", "SAP", "Oracle", "Daftra", "Qoyod", "Wafeq", "Excel"]
@@ -39,17 +39,17 @@ QUESTIONS = [
     _q("sys_regular", "system", _B, "Is it active and used regularly?", "هل النظام مفعّل ويستخدم بشكل منتظم؟", when=_sys),
     _q("sys_complete", "system", _B, "Are the books fully recorded and up to date?", "هل الحسابات مسجلة بالكامل ومحدّثة؟", when=_sys),
     _q("sys_coa", "system", _B, "Is there a chart of accounts?", "هل يوجد دليل حسابات (Chart of Accounts)؟", when=_sys),
-    _q("sys_opening", "system", _B, "Are opening balances recorded?", "هل توجد أرصدة افتتاحية (Opening Balance)؟", when=_sys),
+    _q("sys_opening", "system", _B, "Are opening balances recorded?", "هل توجد أرصدة افتتاحية (Opening Balances)؟", when=_sys),
     _q("sys_bank_link", "system", _B, "Is it connected to the banks?", "هل النظام مرتبط بالبنوك؟", when=_sys),
     _q("sys_integration", "system", _B, "Is it integrated with POS or e-commerce?", "هل يوجد تكامل مع نقاط البيع أو المتجر الإلكتروني؟", when=_sys),
     _q("sys_issues", "system", _B, "Are there problems in the accounting data?", "هل توجد مشاكل في البيانات المحاسبية؟", when=_sys),
-    _q("sys_since", "system", "date", "Since when has the system been used?", "منذ متى تتم المحاسبة في النظام؟", when=_sys),
+    _q("sys_since", "system", "date", "Since when has the system been used?", "منذ متى تستخدم الشركة هذا النظام؟", when=_sys),
     # B. Sales
     _q("sales_invoices", "sales", _N, "Sales invoices in a normal month", "عدد فواتير المبيعات في الشهر العادي", crit=("BOOKKEEPING", "AR"), peak=True),
     _q("sales_credit_notes", "sales", _N, "Credit notes per month", "عدد الإشعارات الدائنة (Credit Notes) شهريًا", crit=("BOOKKEEPING", "AR")),
-    _q("sales_debit_notes", "sales", _N, "Debit notes and adjustments per month", "عدد إشعارات الخصم والتسويات شهريًا", crit=("BOOKKEEPING", "AR")),
+    _q("sales_debit_notes", "sales", _N, "Debit notes and adjustments per month", "عدد الإشعارات المدينة (Debit Notes) والتسويات شهريًا", crit=("BOOKKEEPING", "AR")),
     _q("sales_channels", "sales", _N, "Number of sales channels", "عدد قنوات البيع"),
-    _q("pos_has", "sales", _B, "Does the company use POS?", "هل يوجد نقاط بيع (POS)؟", crit=("POS_REC",)),
+    _q("pos_has", "sales", _B, "Does the company use point-of-sale (POS) devices?", "هل تستخدم الشركة أجهزة نقاط البيع (POS)؟", crit=("POS_REC",)),
     _q("sales_online", "sales", _B, "Are there online sales?", "هل توجد مبيعات إلكترونية؟"),
     _q("multi_branch", "sales", _B, "Is there more than one branch?", "هل يوجد أكثر من فرع؟"),
     _q("sales_related", "sales", _B, "Are there sales to related parties?", "هل توجد مبيعات لأطراف ذات علاقة؟"),
@@ -85,7 +85,7 @@ QUESTIONS = [
     _q("payroll_system_name", "payroll", _T, "Payroll system name", "اسم نظام الرواتب", when=[("payroll_system", True)]),
     _q("emp_allowances", "payroll", _B, "Are there allowances and commissions?", "هل توجد بدلات وعمولات؟"),
     _q("emp_overtime", "payroll", _B, "Is there overtime?", "هل توجد ساعات عمل إضافية؟"),
-    _q("emp_loans", "payroll", _B, "Are there employee advances and dues?", "هل توجد سلف ومستحقات موظفين؟"),
+    _q("emp_loans", "payroll", _B, "Are there employee advances and dues?", "هل توجد سلف أو مستحقات للموظفين؟"),
     _q("emp_eos", "payroll", _B, "Are there end-of-service benefits?", "هل توجد مستحقات نهاية خدمة؟"),
     _q("emp_bonus", "payroll", _B, "Are there bonuses and incentives?", "هل توجد مكافآت وحوافز؟"),
     _q("emp_attendance", "payroll", _B, "Is there an attendance system?", "هل يوجد نظام حضور وانصراف؟"),
@@ -97,13 +97,13 @@ QUESTIONS = [
     _q("inv_skus", "inventory", _N, "Number of items (SKUs)", "عدد الأصناف (SKUs)", when=_inv, crit=("INVENTORY",)),
     _q("inv_warehouses", "inventory", _N, "Number of warehouses", "عدد المستودعات", when=_inv, crit=("INVENTORY",)),
     _q("inv_system", "inventory", _B, "Is there an inventory system?", "هل يوجد نظام لإدارة المخزون؟", when=_inv),
-    _q("inv_method", "inventory", _S, "Cost method", "طريقة تقييم المخزون", when=_inv, options=[("fifo", "FIFO", "الوارد أولًا صادر أولًا (FIFO)"), ("wavg", "Weighted Average", "المتوسط المرجح"), ("none", "Not determined", "غير محددة")]),
+    _q("inv_method", "inventory", _S, "Inventory valuation method", "طريقة تقييم المخزون", when=_inv, options=[("fifo", "FIFO", "الوارد أولًا صادر أولًا (FIFO)"), ("wavg", "Weighted average", "المتوسط المرجح"), ("none", "Not determined", "غير محددة")]),
     _q("inv_counts", "inventory", _B, "Are there periodic stock counts?", "هل توجد عمليات جرد دورية؟", when=_inv),
     _q("inv_transit", "inventory", _B, "Are there goods in transit?", "هل توجد بضاعة بالطريق؟", when=_inv),
     _q("inv_wip", "inventory", _B, "Are there raw materials and work in progress?", "هل توجد مواد خام وإنتاج تحت التشغيل؟", when=_inv),
     _q("inv_finished", "inventory", _B, "Are there finished goods?", "هل توجد منتجات تامة الصنع؟", when=_inv),
     _q("inv_valuation", "inventory", _B, "Is an inventory valuation report prepared?", "هل يتم إعداد تقرير تقييم المخزون؟", when=_inv),
-    _q("inv_linked", "inventory", _B, "Is inventory linked to sales and purchases?", "هل يوجد نظام يربط المخزون بالمبيعات والمشتريات؟", when=_inv),
+    _q("inv_linked", "inventory", _B, "Is inventory linked to sales and purchases?", "هل المخزون مرتبط بالمبيعات والمشتريات؟", when=_inv),
     # G. Fixed assets
     _q("fa_has", "assets", _B, "Does the company have fixed assets?", "هل توجد أصول ثابتة؟", crit=("FIXED_ASSETS",)),
     _q("fa_count", "assets", _N, "Number of fixed assets", "عدد الأصول الثابتة", when=_fa, crit=("FIXED_ASSETS",)),
@@ -130,32 +130,37 @@ QUESTIONS = [
     _q("rec_bank", "journals", _B, "Is bank reconciliation done?", "هل تتم التسوية البنكية؟"),
     _q("rec_customers", "journals", _B, "Is customer reconciliation done?", "هل تتم مطابقة أرصدة العملاء؟"),
     _q("rec_suppliers", "journals", _B, "Is supplier reconciliation done?", "هل تتم مطابقة أرصدة الموردين؟"),
-    _q("rec_interco", "journals", _B, "Are there intercompany reconciliations?", "هل توجد تسويات بين الشركات الشقيقة؟"),
+    _q("rec_interco", "journals", _B, "Are there intercompany reconciliations?", "هل توجد تسويات بين شركات المجموعة؟"),
     _q("backlog", "journals", _B, "Is there a backlog that needs correction?", "هل توجد أعمال متراكمة تحتاج إلى تصحيح؟", crit=("BOOKKEEPING", "CLEANUP")),
     _q("backlog_months", "journals", _N, "Months of backlog", "عدد أشهر الأعمال المتراكمة", when=[("backlog", True)], crit=("BOOKKEEPING", "CLEANUP"), minimum=1),
     # J. Other
     _q("currencies", "other", _N, "Number of currencies used, including SAR", "عدد العملات المستخدمة شاملة الريال", crit=BK, minimum=1),
     _q("cost_centers", "other", _N, "Number of cost centres", "عدد مراكز التكلفة"),
-    _q("projects", "other", _B, "Is project accounting needed?", "هل يوجد محاسبة مشاريع (Project Accounting)؟"),
+    _q("projects", "other", _B, "Is project accounting needed?", "هل تحتاج الشركة إلى محاسبة المشاريع (Project Accounting)؟"),
     _q("long_contracts", "other", _B, "Are there long-term contracts?", "هل توجد عقود طويلة الأجل؟"),
     _q("related_other", "other", _B, "Are there other related-party transactions (loans, shared costs)?", "هل توجد معاملات أخرى مع أطراف ذات علاقة (قروض، تكاليف مشتركة)؟"),
     _q("foreign_ops", "other", _B, "Are there operations outside the Kingdom?", "هل توجد عمليات خارج المملكة؟"),
-    _q("multi_entity", "other", _B, "Are there several companies or subsidiaries?", "هل يوجد نشاط متعدد الشركات أو شركات تابعة؟"),
+    _q("multi_entity", "other", _B, "Are there several companies or subsidiaries?", "هل توجد عدة شركات أو شركات تابعة؟"),
     # Tax
     _q("vat_registered", "tax", _B, "Is the entity registered for VAT?", "هل المنشأة مسجلة في ضريبة القيمة المضافة؟", crit=("VAT",)),
-    _q("vat_files", "tax", _B, "Does it file VAT returns?", "هل تقدم إقرارات ضريبة القيمة المضافة؟", when=_vat),
+    _q("vat_files", "tax", _B, "Does it file VAT returns?", "هل تقدم المنشأة إقرارات ضريبة القيمة المضافة؟", when=_vat),
     _q("vat_period", "tax", _S, "VAT return period", "دورية الإقرار", when=_vat, crit=("VAT",), options=[("monthly", "Monthly", "شهري"), ("quarterly", "Quarterly", "ربع سنوي")]),
     _q("vat_late", "tax", _B, "Are there late returns?", "هل توجد إقرارات متأخرة؟", when=_vat),
     _q("zatca_due", "tax", _B, "Are there amounts due to ZATCA?", "هل توجد مبالغ مستحقة لهيئة الزكاة والضريبة والجمارك؟"),
-    _q("wht", "tax", _B, "Are there payments subject to withholding tax?", "هل توجد معاملات خاضعة لضريبة الاستقطاع (WHT)؟", crit=("WHT",)),
+    _q("wht", "tax", _B, "Are there payments subject to withholding tax?", "هل توجد مدفوعات خاضعة لضريبة الاستقطاع (WHT)؟", crit=("WHT",)),
     _q("zakat", "tax", _B, "Are there zakat obligations?", "هل توجد التزامات زكوية؟", crit=("ZAKAT",)),
-    _q("income_tax", "tax", _B, "Are there income tax obligations?", "هل توجد التزامات ضريبة دخل؟", crit=("ZAKAT",)),
+    _q("income_tax", "tax", _B, "Are there income tax obligations?", "هل توجد التزامات متعلقة بضريبة الدخل؟", crit=("ZAKAT",)),
     _q("einvoicing", "tax", _B, "Does it use e-invoicing?", "هل تستخدم المنشأة الفوترة الإلكترونية؟", crit=("EINVOICE",)),
-    _q("einvoicing_issues", "tax", _B, "Are there problems integrating with ZATCA?", "هل تواجه مشاكل في الربط مع الهيئة؟", when=[("einvoicing", True)]),
+    _q("einvoicing_issues", "tax", _B, "Are there problems integrating with ZATCA?", "هل تواجه المنشأة مشاكل في الربط مع الهيئة؟", when=[("einvoicing", True)]),
     _q("tax_audits", "tax", _B, "Have there been earlier tax audits or reviews?", "هل توجد فحوصات أو مراجعات ضريبية سابقة؟"),
 ]
 BY_ID = {q["id"]: q for q in QUESTIONS}
 PEAK_IDS = {f"{q['id']}{s}" for q in QUESTIONS if q["peak"] for s in ("_peak", "_peak_months")}
+
+
+def peak_label(qid: str) -> tuple[str, str]:
+    q, months = BY_ID[qid.split("_peak")[0]], qid.endswith("_months")
+    return f"{q['en']} – {'peak months a year' if months else 'peak-month volume'}", f"{q['ar']} – {'عدد أشهر الذروة' if months else 'حجم شهر الذروة'}"
 
 
 def applicable(q: dict, answers: dict) -> bool:
@@ -168,7 +173,7 @@ def clean(qid: str, value):
     if value is None or value == "":
         return None
     if qid in PEAK_IDS:
-        q = {"type": _N, "min": 1, "en": qid.replace("_", " "), "ar": "شهر الذروة"}
+        q = {"type": _N, "min": 1, "en": peak_label(qid)[0], "ar": peak_label(qid)[1]}
         hi = 11 if qid.endswith("_months") else 10_000_000
     elif qid in BY_ID:
         q, hi = BY_ID[qid], 10_000_000

@@ -151,7 +151,7 @@ def manual_move(user: dict, client: dict, new: str, note: str | None) -> None:
 def delete_client(user: dict, cid: int) -> None:
     with db.tx() as c:
         if db.q1("SELECT 1 FROM contracts WHERE client_id=? AND status='signed'", (cid,)):
-            raise AppError(409, "This client has a signed contract. Close the client first.", "لدى العميل عقد ساري. أغلق ملف العميل أولًا.")
+            raise AppError(409, "This client has a signed contract. Close the client first.", "لدى العميل عقد سارٍ. أغلق ملف العميل أولًا.")
         c.execute("UPDATE clients SET deleted_at=? WHERE id=?", (db.now(), cid))
         c.execute("UPDATE questionnaire_links SET revoked_at=? WHERE client_id=? AND revoked_at IS NULL", (db.now(), cid))
         db.log(user["username"], "client", cid, "delete", client_id=cid)
@@ -323,7 +323,7 @@ def complete_questionnaire(user: dict, cid: int) -> None:
         raise AppError(409, "Select the required services first", "حدد الخدمات المطلوبة أولًا")
     miss = [m for m in workload.missing_inputs(inp)[0] if m["critical"]]
     if miss:
-        raise AppError(409, f"{len(miss)} essential answers are missing", f"توجد {len(miss)} إجابات جوهرية ناقصة", items=miss)
+        raise AppError(409, f"Essential answers missing: {len(miss)}", f"إجابات جوهرية ناقصة: {len(miss)}", items=miss)
     with db.tx():
         db.log(user["username"], "kyc", cid, "complete", client_id=cid)
         progress(user["username"], cid, "questionnaire_completed")

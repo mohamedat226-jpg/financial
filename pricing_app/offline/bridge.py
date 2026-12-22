@@ -5,6 +5,11 @@ import inspect
 import io
 import json
 import os
+import secrets
+import shutil
+import sqlite3
+import tarfile
+from contextlib import closing
 from pathlib import Path
 
 import anyio.to_thread
@@ -30,16 +35,19 @@ os.environ["PRICING_DATA_DIR"] = "/data"
 from pricing_app import api, backup, config, db, security  # noqa: E402
 
 
-def has_data() -> bool:
-    return config.DB_PATH.is_file()
-
-
-def start(password: str | None = None) -> None:
-    if password:
-        security.check_password(password)
+def start() -> None:
     db.init()
-    if password:
-        security.create_user("admin", "System Administrator", password, "admin", "system")
+    if not db.q1("SELECT 1 FROM users LIMIT 1"):    # nobody signs in here, so the password is random and never shown
+        security.create_user("admin", security.SYSTEM_ADMIN, secrets.token_urlsafe(24), "admin", "system")
+
+
+def users() -> str:
+    return json.dumps(db.q("SELECT id,full_name,role FROM users WHERE active=1 ORDER BY role<>'admin',id"))
+
+
+def open_session(uid: int) -> str:
+    """Sign a user in without a password: this version is for one person's own browser."""
+    return security.open_session(db.q1("SELECT * FROM users WHERE id=? AND active=1", (uid,)))
 
 
 def settle() -> None:
@@ -53,11 +61,22 @@ def make_backup():
 
 
 def restore(data) -> None:
-    p = Path("/tmp/restore.tar.gz")
-    p.write_bytes(data.to_bytes())
-    backup.restore(p)
-    if not has_data():
-        raise ValueError("not a backup of this app")
+    """Replace the data with a backup. The archive is unpacked and checked first, so a wrong file changes nothing."""
+    new, archive = Path("/tmp/restored"), Path("/tmp/restore.tar.gz")
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir()
+    archive.write_bytes(data.to_bytes())
+    with tarfile.open(archive) as tar:
+        tar.extractall(new, filter="data")
+    with closing(sqlite3.connect(f"file:{new}/pricing.db?mode=ro", uri=True)) as c:
+        if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok" or not c.execute("SELECT 1 FROM users WHERE active=1").fetchone():
+            raise ValueError("not a usable backup")
+    db.conn().close()
+    db._local.conn = None
+    for p in config.DATA_DIR.iterdir():
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
+    shutil.copytree(new, config.DATA_DIR, dirs_exist_ok=True)
+    config.UPLOAD_DIR.mkdir(exist_ok=True)
     db.init()
 
 

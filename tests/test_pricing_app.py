@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -149,7 +150,7 @@ def test_no_price_without_configuration(api):
     p = api["manager"]("GET", f"/api/clients/{cid}/pricing")["pricing"]
     assert p["totals"] is None and all(x["amount"] is None for x in p["lines"])
     needs = {m["en"] for m in p["missing"]}
-    assert {"Minimum monthly fee", "VAT rate", "Fee for service: Monthly Bookkeeping"} <= needs
+    assert {"Minimum monthly fee", "VAT rate", "Fee for service: Monthly bookkeeping"} <= needs
     assert p["margin"] is None and p["hours"]["complete"] is False
     r = api["manager"]("POST", f"/api/clients/{cid}/quotes", 409, json={"language": "ar", "contract_months": 12})
     assert len(r["detail"]["items"]) > 5
@@ -165,7 +166,7 @@ def flow(api):
     acc("POST", f"/api/clients/{cid}/kyc/complete")
     aid = acc("POST", f"/api/clients/{cid}/assessments")["id"]
     r = acc("POST", f"/api/assessments/{aid}/complete", 409)
-    assert {i["en"] for i in r["detail"]["items"]} == {f"Required document missing: {x}" for x in ("Commercial Registration", "VAT Certificate", "Bank Statements", "Payroll Records")}
+    assert {i["en"] for i in r["detail"]["items"]} == {f"Required document missing: {x}" for x in ("Commercial registration", "VAT certificate", "Bank statements", "Payroll records")}
     for k in ("cr", "vat_cert", "bank_statements"):
         upload(acc, cid, k)
     acc("POST", f"/api/clients/{cid}/documents/waive", 403, data={"doc_type": "payroll_records", "reason": "none kept"})
@@ -333,11 +334,32 @@ def test_complexity_edit_clears_approval(api, flow):
 
 def test_audit_trail(api, flow):
     rows = api["admin"]("GET", f"/api/audit?client_id={flow['cid']}")
-    assert {("client", "create"), ("kyc", "answer"), ("assessment", "review"), ("quotation", "approved"), ("contract", "create")} <= {(r["entity"], r["action"]) for r in rows}
+    assert {"العميل: إنشاء", "الاستبيان: تعديل إجابة", "التقييم: اعتماد", "عرض السعر: معتمد", "العقد: إنشاء"} <= {r["action"] for r in rows}
     assert all(r["ts"] and r["user"] for r in rows)
     with pytest.raises(Exception, match="append-only"):
         with db.tx() as c:
             c.execute("DELETE FROM audit_logs")
+
+
+def test_audit_trail_reads_in_one_language(api, flow):
+    """Stored codes are worded in the reader's language, on screen, in the search and in the Excel export."""
+    from openpyxl import load_workbook
+    admin = api["admin"]
+    words = lambda lang: " ".join(f"{r['action']} {r['field']}" for r in admin("GET", f"/api/audit?lang={lang}"))
+    ar, en = words("ar"), words("en")
+    assert not set(re.findall(r"[A-Za-z_]{2,}", ar)) - {"POS", "WHT", "SKUs", "IFRS", "Credit", "Debit", "Notes"}
+    assert not re.search(r"[\u0600-\u06ff]|\w_\w", en)
+    assert admin("GET", "/api/audit?search=اعتماد") and admin("GET", "/api/audit?search=approved&lang=en")
+    for lang, title, head in (("ar", "سجل التدقيق", "المستخدم"), ("en", "Audit trail", "User")):
+        ws = load_workbook(io.BytesIO(admin("GET", f"/api/reports/audit.xlsx?lang={lang}").content)).active
+        assert ws.title == title and ws["B1"].value == head
+
+
+def test_messages_are_not_mixed(api):
+    d = api["admin"]("POST", "/api/users", 422, json={"username": "x", "full_name": "x", "password": PW, "role": "sales"})["detail"]
+    assert (d["en"], d["ar"]) == ("Invalid value: Username", "قيمة غير صحيحة: اسم المستخدم")
+    api["sales"]("PUT", "/api/me", json={"full_name": "Sara"})
+    assert api["sales"]("GET", "/api/me")["full_name"] == "Sara"
 
 
 # ----------------------------------------------------------------------------------------- exports

@@ -9,10 +9,10 @@ from decimal import Decimal as D
 from . import catalog as cat, db
 from .workload import hours, in_scope, r2, s
 
-SECTIONS = {"base": ("Base Fees", "الأتعاب الأساسية"), "transactions": ("Transaction Charges", "أتعاب العمليات"),
-            "reconciliation": ("Reconciliation Charges", "أتعاب التسويات"), "payroll": ("Payroll Charges", "أتعاب الرواتب"),
-            "assets": ("Inventory & Fixed Assets", "المخزون والأصول الثابتة"), "other": ("Other Service Charges", "أتعاب أخرى"),
-            "compliance": ("Compliance Fees", "أتعاب الامتثال الضريبي والزكوي"), "one_time": ("One-Time Fees", "أتعاب لمرة واحدة")}
+SECTIONS = {"base": ("Base fees", "الأتعاب الأساسية"), "transactions": ("Transaction charges", "أتعاب العمليات"),
+            "reconciliation": ("Reconciliation charges", "أتعاب التسويات"), "payroll": ("Payroll charges", "أتعاب الرواتب"),
+            "assets": ("Inventory & fixed assets", "المخزون والأصول الثابتة"), "other": ("Other service charges", "أتعاب خدمات أخرى"),
+            "compliance": ("Compliance fees", "أتعاب الامتثال الضريبي والزكوي"), "one_time": ("One-Time fees", "أتعاب لمرة واحدة")}
 CORE = ("base", "transactions", "reconciliation", "payroll", "assets", "other")
 
 
@@ -89,9 +89,10 @@ def compute(vol: dict, services: dict, level: str, cfg: dict, discount_pct: str 
             line(section, d, info, v, drv["unit_size"], None, bucket=bucket)
             continue
         for qty, t in parts:
-            rng = f"{t['from_qty']}–{t['to_qty']}" if t["to_qty"] is not None else f"{t['from_qty']}+"
+            lo, hi = t["from_qty"], t["to_qty"]
+            rng, rng_ar = (f"{lo}–{hi}", f"{lo}–{hi}") if hi is not None else (f"{lo}+", f"{lo} فأكثر")
             line(section, d, info, qty, drv["unit_size"], t["rate"], f"Tier {rng} {info[2]}; rate per {drv['unit_size']}",
-                 f"الشريحة {rng}؛ السعر لكل {drv['unit_size']} {info[3]}", bucket)
+                 f"الشريحة {rng_ar}؛ السعر لكل {drv['unit_size']} {info[3]}", bucket)
     order = list(SECTIONS)
     lines.sort(key=lambda x: order.index(x["section"]))
 

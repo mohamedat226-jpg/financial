@@ -50,6 +50,7 @@ def build(runtime: Path, out: Path) -> None:
                 '<div id="root"></div>\n<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>\n')
         for name, data in parts.items():
             f.write(f'<script type="text/plain" data-part="{name}">{base64.b64encode(gzip.compress(data, 9, mtime=0)).decode()}</script>\n')
+        f.write(_script("window.MASAR_OFFLINE = true;"))
         for s in js:
             f.write(_script(s))
         f.write("</body>\n</html>\n")

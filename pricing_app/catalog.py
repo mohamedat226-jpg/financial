@@ -11,12 +11,13 @@ import sqlite3
 from . import config
 
 LEGAL_TYPES = {
-    "llc": ("Limited Liability Company", "شركة ذات مسؤولية محدودة"),
-    "jsc": ("Joint Stock Company", "شركة مساهمة"),
-    "limited_partnership": ("Limited Partnership", "شركة توصية بسيطة"),
-    "general_partnership": ("General Partnership", "شركة تضامن"),
-    "sole": ("Sole Proprietorship", "مؤسسة فردية"),
-    "branch": ("Branch Office", "فرع شركة"),
+    "llc": ("Limited liability company", "شركة ذات مسؤولية محدودة"),
+    "jsc": ("Joint stock company", "شركة مساهمة"),
+    "sjsc": ("Simplified joint stock company", "شركة مساهمة مبسطة"),
+    "limited_partnership": ("Limited partnership", "شركة توصية بسيطة"),
+    "general_partnership": ("General partnership", "شركة تضامن"),
+    "sole": ("Sole proprietorship", "مؤسسة فردية"),
+    "branch": ("Branch office", "فرع شركة"),
     "other": ("Other", "أخرى"),
 }
 
@@ -27,17 +28,21 @@ ACTIVITIES = [("Trading", "تجارة"), ("Retail", "تجارة تجزئة"), ("
               ("Healthcare", "رعاية صحية"), ("Other", "أخرى")]
 
 STATUSES = {
-    "lead": ("Lead", "عميل محتمل"),
-    "questionnaire_sent": ("Questionnaire Sent", "أُرسل الاستبيان"),
-    "questionnaire_completed": ("Questionnaire Completed", "اكتمل الاستبيان"),
-    "assessment_completed": ("Assessment Completed", "اكتمل التقييم"),
-    "quote_pending": ("Quote Pending Approval", "عرض بانتظار الاعتماد"),
-    "quote_sent": ("Quote Sent", "أُرسل العرض"),
+    "lead": ("Prospect", "عميل محتمل"),
+    "questionnaire_sent": ("Questionnaire sent", "أُرسل الاستبيان"),
+    "questionnaire_completed": ("Questionnaire completed", "اكتمل الاستبيان"),
+    "assessment_completed": ("Assessment completed", "اكتمل التقييم"),
+    "quote_pending": ("Quote pending approval", "عرض بانتظار الاعتماد"),
+    "quote_sent": ("Quote sent", "أُرسل العرض"),
     "negotiation": ("Negotiation", "تفاوض"),
-    "contract_signed": ("Contract Signed", "وُقّع العقد"),
-    "active": ("Active Client", "عميل نشط"),
-    "on_hold": ("On Hold", "معلّق"),
+    "contract_signed": ("Contract signed", "وُقّع العقد"),
+    "active": ("Active client", "عميل نشط"),
+    "on_hold": ("On hold", "معلّق"),
     "closed": ("Closed", "مغلق"),
+}
+QUOTE_STATUSES = {
+    "draft": ("Draft", "مسودة"), "pending_approval": ("Pending approval", "بانتظار الاعتماد"), "approved": ("Approved", "معتمد"), "sent": ("Sent", "مُرسل"),
+    "accepted": ("Accepted", "مقبول"), "rejected": ("Rejected", "مرفوض"), "superseded": ("Withdrawn or replaced", "مسحوب أو مستبدل"),
 }
 # Moves a user makes by hand. The others happen only through the questionnaire, assessment and quote actions.
 MANUAL_MOVES = {
@@ -56,66 +61,66 @@ MANUAL_MOVES = {
 
 FREQ = {"monthly": 12, "quarterly": 4, "annual": 1}
 FREQ_LABELS = {"monthly": ("Monthly", "شهري"), "quarterly": ("Quarterly", "ربع سنوي"),
-               "annual": ("Annual", "سنوي"), "one_time": ("One time", "مرة واحدة")}
+               "annual": ("Annual", "سنوي"), "one_time": ("One-time", "مرة واحدة")}
 RESPONSIBILITY = {"full": ("Firm does all the work", "المكتب ينفذ العمل كاملًا"),
                   "shared": ("Shared with client staff", "مشترك مع موظفي العميل"),
                   "review": ("Review only", "مراجعة فقط")}
 
 # code, English, Arabic, category, default frequency, one-time bucket
 SERVICES = [
-    ("BOOKKEEPING", "Monthly Bookkeeping", "مسك الدفاتر الشهري", "recurring", "monthly", None),
-    ("AP", "Accounts Payable", "حسابات الموردين", "recurring", "monthly", None),
-    ("AR", "Accounts Receivable", "حسابات العملاء", "recurring", "monthly", None),
-    ("BANK_REC", "Bank Reconciliation", "التسويات البنكية", "recurring", "monthly", None),
-    ("POS_REC", "POS Reconciliation", "تسويات نقاط البيع", "recurring", "monthly", None),
-    ("PAYROLL", "Payroll Processing", "معالجة الرواتب", "recurring", "monthly", None),
-    ("INVENTORY", "Inventory Accounting", "محاسبة المخزون", "recurring", "monthly", None),
-    ("FIXED_ASSETS", "Fixed Assets Management", "إدارة الأصول الثابتة", "recurring", "monthly", None),
-    ("VAT", "VAT Return Preparation & Filing", "إعداد وتقديم إقرار ضريبة القيمة المضافة", "compliance", "quarterly", None),
-    ("WHT", "Withholding Tax Filing", "إقرارات ضريبة الاستقطاع", "compliance", "monthly", None),
-    ("ZAKAT", "Zakat & Income Tax Support", "دعم الزكاة وضريبة الدخل", "compliance", "annual", None),
-    ("EINVOICE", "E-invoicing Compliance Support", "دعم الامتثال للفوترة الإلكترونية", "compliance", "monthly", None),
-    ("ZATCA_SUPPORT", "ZATCA Correspondence Support", "دعم المراسلات مع هيئة الزكاة والضريبة والجمارك", "compliance", "monthly", None),
-    ("REPORTS", "Monthly Financial Reports", "التقارير المالية الشهرية", "recurring", "monthly", None),
-    ("FS", "Financial Statements Preparation", "إعداد القوائم المالية", "recurring", "annual", None),
-    ("MONTH_END", "Month-End Closing", "الإقفال الشهري", "recurring", "monthly", None),
-    ("YEAR_END", "Year-End Closing", "الإقفال السنوي", "recurring", "annual", None),
-    ("MGMT_REPORTS", "Management Reporting", "التقارير الإدارية", "recurring", "monthly", None),
-    ("BUDGET", "Budgeting & Forecasting", "الموازنات والتوقعات", "recurring", "annual", None),
-    ("SYSTEM_SETUP", "Accounting System Setup", "إعداد النظام المحاسبي", "one_time", "one_time", "implementation"),
-    ("COA_SETUP", "Chart of Accounts Setup", "إعداد دليل الحسابات", "one_time", "one_time", "setup"),
-    ("OPENING_BAL", "Opening Balances Review", "مراجعة الأرصدة الافتتاحية", "one_time", "one_time", "setup"),
-    ("CLEANUP", "Historical Bookkeeping Cleanup", "معالجة الأعمال المحاسبية المتراكمة", "one_time", "one_time", "cleanup"),
+    ("BOOKKEEPING", "Monthly bookkeeping", "مسك الدفاتر الشهري", "recurring", "monthly", None),
+    ("AP", "Accounts payable", "حسابات الموردين", "recurring", "monthly", None),
+    ("AR", "Accounts receivable", "حسابات العملاء", "recurring", "monthly", None),
+    ("BANK_REC", "Bank reconciliation", "التسويات البنكية", "recurring", "monthly", None),
+    ("POS_REC", "POS reconciliation", "تسويات نقاط البيع", "recurring", "monthly", None),
+    ("PAYROLL", "Payroll processing", "معالجة الرواتب", "recurring", "monthly", None),
+    ("INVENTORY", "Inventory accounting", "محاسبة المخزون", "recurring", "monthly", None),
+    ("FIXED_ASSETS", "Fixed assets management", "إدارة الأصول الثابتة", "recurring", "monthly", None),
+    ("VAT", "VAT return preparation & filing", "إعداد وتقديم إقرار ضريبة القيمة المضافة", "compliance", "quarterly", None),
+    ("WHT", "Withholding tax filing", "إقرارات ضريبة الاستقطاع", "compliance", "monthly", None),
+    ("ZAKAT", "Zakat & income tax support", "دعم الزكاة وضريبة الدخل", "compliance", "annual", None),
+    ("EINVOICE", "E-invoicing compliance support", "دعم الامتثال للفوترة الإلكترونية", "compliance", "monthly", None),
+    ("ZATCA_SUPPORT", "ZATCA correspondence support", "دعم المراسلات مع هيئة الزكاة والضريبة والجمارك", "compliance", "monthly", None),
+    ("REPORTS", "Monthly financial reports", "التقارير المالية الشهرية", "recurring", "monthly", None),
+    ("FS", "Financial statements preparation", "إعداد القوائم المالية", "recurring", "annual", None),
+    ("MONTH_END", "Month-End closing", "الإقفال الشهري", "recurring", "monthly", None),
+    ("YEAR_END", "Year-End closing", "الإقفال السنوي", "recurring", "annual", None),
+    ("MGMT_REPORTS", "Management reporting", "التقارير الإدارية", "recurring", "monthly", None),
+    ("BUDGET", "Budgeting & forecasting", "الموازنات والتوقعات", "recurring", "annual", None),
+    ("SYSTEM_SETUP", "Accounting system setup", "إعداد النظام المحاسبي", "one_time", "one_time", "implementation"),
+    ("COA_SETUP", "Chart of accounts setup", "إعداد دليل الحسابات", "one_time", "one_time", "setup"),
+    ("OPENING_BAL", "Opening balances review", "مراجعة الأرصدة الافتتاحية", "one_time", "one_time", "setup"),
+    ("CLEANUP", "Historical bookkeeping cleanup", "معالجة الأعمال المحاسبية المتراكمة", "one_time", "one_time", "cleanup"),
 ]
 SERVICE_NAMES = {s[0]: (s[1], s[2]) for s in SERVICES}
-BUCKETS = {"setup": ("One-Time Setup Fee", "أتعاب الإعداد لمرة واحدة"),
-           "implementation": ("Accounting System Implementation Fee", "أتعاب تطبيق النظام المحاسبي"),
-           "cleanup": ("Historical Cleanup Fee", "أتعاب معالجة الأعمال المتراكمة")}
+BUCKETS = {"setup": ("One-time setup fee", "أتعاب الإعداد لمرة واحدة"),
+           "implementation": ("Accounting system implementation fee", "أتعاب تطبيق النظام المحاسبي"),
+           "cleanup": ("Historical cleanup fee", "أتعاب معالجة الأعمال المتراكمة")}
 
 # Work drivers. A driver is charged once, when any of its services is in scope.
 # code: (English, Arabic, unit en, unit ar, services, price section)
 DRIVERS = {
-    "sales": ("Sales Processing", "معالجة المبيعات", "documents", "مستند", ("BOOKKEEPING", "AR"), "transactions"),
-    "purchases": ("Purchase Processing", "معالجة المشتريات والمصروفات", "documents", "مستند", ("BOOKKEEPING", "AP"), "transactions"),
-    "cash": ("Cash Transactions", "الحركات النقدية", "movements", "حركة", ("BOOKKEEPING",), "transactions"),
-    "journals": ("Journal Entries", "القيود اليدوية والمتكررة", "entries", "قيد", ("BOOKKEEPING",), "transactions"),
-    "bank": ("Bank Transactions", "الحركات البنكية", "movements", "حركة", ("BOOKKEEPING", "BANK_REC"), "reconciliation"),
-    "bank_accounts": ("Bank Accounts Reconciled", "الحسابات البنكية المسوّاة", "accounts", "حساب", ("BANK_REC",), "reconciliation"),
-    "pos": ("POS Settlements", "تسويات نقاط البيع", "settlements", "تسوية", ("POS_REC",), "reconciliation"),
-    "payroll": ("Employees Processed", "الموظفون المعالجة رواتبهم", "employees", "موظف", ("PAYROLL",), "payroll"),
-    "skus": ("Inventory Items (SKUs)", "أصناف المخزون", "items", "صنف", ("INVENTORY",), "assets"),
+    "sales": ("Sales processing", "معالجة المبيعات", "documents", "مستند", ("BOOKKEEPING", "AR"), "transactions"),
+    "purchases": ("Purchase processing", "معالجة المشتريات والمصروفات", "documents", "مستند", ("BOOKKEEPING", "AP"), "transactions"),
+    "cash": ("Cash transactions", "الحركات النقدية", "movements", "حركة", ("BOOKKEEPING",), "transactions"),
+    "journals": ("Journal entries", "القيود اليدوية والمتكررة", "entries", "قيد", ("BOOKKEEPING",), "transactions"),
+    "bank": ("Bank transactions", "الحركات البنكية", "movements", "حركة", ("BOOKKEEPING", "BANK_REC"), "reconciliation"),
+    "bank_accounts": ("Bank accounts reconciled", "الحسابات البنكية المسوّاة", "accounts", "حساب", ("BANK_REC",), "reconciliation"),
+    "pos": ("POS settlements", "تسويات نقاط البيع", "settlements", "تسوية", ("POS_REC",), "reconciliation"),
+    "payroll": ("Employees processed", "الموظفون المعالجة رواتبهم", "employees", "موظف", ("PAYROLL",), "payroll"),
+    "skus": ("Inventory items (SKUs)", "أصناف المخزون", "items", "صنف", ("INVENTORY",), "assets"),
     "warehouses": ("Warehouses", "المستودعات", "warehouses", "مستودع", ("INVENTORY",), "assets"),
-    "assets": ("Fixed Assets", "الأصول الثابتة", "assets", "أصل", ("FIXED_ASSETS",), "assets"),
-    "leases": ("Lease Contracts (IFRS 16)", "عقود الإيجار (IFRS 16)", "contracts", "عقد", ("FIXED_ASSETS",), "assets"),
-    "branches": ("Additional Branches", "الفروع الإضافية", "branches", "فرع", ("BOOKKEEPING",), "other"),
-    "currencies": ("Additional Currencies", "العملات الإضافية", "currencies", "عملة", ("BOOKKEEPING",), "other"),
-    "cleanup": ("Backlog Months to Clean Up", "أشهر الأعمال المتراكمة", "months", "شهر", ("CLEANUP",), "one_time"),
+    "assets": ("Fixed assets", "الأصول الثابتة", "assets", "أصل", ("FIXED_ASSETS",), "assets"),
+    "leases": ("Lease contracts (IFRS 16)", "عقود الإيجار (IFRS 16)", "contracts", "عقد", ("FIXED_ASSETS",), "assets"),
+    "branches": ("Additional branches", "الفروع الإضافية", "branches", "فرع", ("BOOKKEEPING",), "other"),
+    "currencies": ("Additional currencies", "العملات الإضافية", "currencies", "عملة", ("BOOKKEEPING",), "other"),
+    "cleanup": ("Backlog months to clean up", "أشهر الأعمال المتراكمة", "months", "شهر", ("CLEANUP",), "one_time"),
 }
 
-LEVELS = {"small": ("Small – Low Complexity", "صغير – تعقيد منخفض"),
-          "medium": ("Medium – Moderate Complexity", "متوسط – تعقيد معتدل"),
-          "large": ("Large – High Complexity", "كبير – تعقيد مرتفع"),
-          "enterprise": ("Enterprise – Very High Complexity", "مؤسسي – تعقيد مرتفع جدًا")}
+LEVELS = {"small": ("Small – low complexity", "صغير – تعقيد منخفض"),
+          "medium": ("Medium – moderate complexity", "متوسط – تعقيد معتدل"),
+          "large": ("Large – high complexity", "كبير – تعقيد مرتفع"),
+          "enterprise": ("Enterprise – very high complexity", "كبير جدًا – تعقيد مرتفع جدًا")}
 
 METRICS = {
     "transactions": ("Total monthly transactions", "إجمالي العمليات الشهرية"),
@@ -126,7 +131,7 @@ METRICS = {
     "cost_centers": ("Cost centres", "مراكز التكلفة"),
     "production": ("Production / work in progress", "إنتاج تحت التشغيل"),
     "multi_entity": ("Multiple entities or subsidiaries", "شركات متعددة أو تابعة"),
-    "intercompany": ("Intercompany reconciliations", "تسويات بين الشركات"),
+    "intercompany": ("Intercompany reconciliations", "تسويات بين شركات المجموعة"),
     "projects": ("Project accounting", "محاسبة المشاريع"),
     "long_contracts": ("Long-term contracts", "عقود طويلة الأجل"),
     "foreign_ops": ("Operations outside the Kingdom", "عمليات خارج المملكة"),
@@ -170,13 +175,13 @@ SETTINGS = {
 }
 
 DOC_TYPES = {
-    "cr": ("Commercial Registration", "السجل التجاري"), "vat_cert": ("VAT Certificate", "شهادة التسجيل الضريبي"),
-    "address": ("National Address", "العنوان الوطني"),
-    "prev_fs": ("Previous Financial Statements", "القوائم المالية السابقة"), "tb": ("Trial Balance", "ميزان المراجعة"),
-    "bank_statements": ("Bank Statements", "كشوف الحسابات البنكية"), "coa": ("Chart of Accounts", "دليل الحسابات"),
-    "sales_samples": ("Sample Sales Invoices", "عينة من فواتير المبيعات"),
-    "purchase_samples": ("Sample Purchase Invoices", "عينة من فواتير المشتريات"),
-    "payroll_records": ("Payroll Records", "سجلات الرواتب"), "inventory_reports": ("Inventory Reports", "تقارير المخزون"),
+    "cr": ("Commercial registration", "السجل التجاري"), "vat_cert": ("VAT certificate", "شهادة التسجيل الضريبي"),
+    "address": ("National address", "العنوان الوطني"),
+    "prev_fs": ("Previous financial statements", "القوائم المالية السابقة"), "tb": ("Trial balance", "ميزان المراجعة"),
+    "bank_statements": ("Bank statements", "كشوف الحسابات البنكية"), "coa": ("Chart of accounts", "دليل الحسابات"),
+    "sales_samples": ("Sample sales invoices", "عينة من فواتير المبيعات"),
+    "purchase_samples": ("Sample purchase invoices", "عينة من فواتير المشتريات"),
+    "payroll_records": ("Payroll records", "سجلات الرواتب"), "inventory_reports": ("Inventory reports", "تقارير المخزون"),
     "other": ("Other", "أخرى"),
 }
 
@@ -188,6 +193,8 @@ def seed(c: sqlite3.Connection) -> None:
         c.executemany("INSERT INTO business_activities(name_en,name_ar) VALUES (?,?)", ACTIVITIES)
     c.executemany("INSERT OR IGNORE INTO services(code,sort,name_en,name_ar,category,default_frequency,onetime_bucket) "
                   "VALUES (?,?,?,?,?,?,?)", [(s[0], i, *s[1:]) for i, s in enumerate(SERVICES)])
+    # service names are not editable in the app, so wording corrections reach existing databases (issued quotes keep their snapshot)
+    c.executemany("UPDATE services SET name_en=?,name_ar=? WHERE code=?", [(en, ar, code) for code, (en, ar) in SERVICE_NAMES.items()])
     c.executemany("INSERT OR IGNORE INTO pricing_drivers(code) VALUES (?)", [(d,) for d in DRIVERS])
     c.executemany("INSERT OR IGNORE INTO pricing_config(key) VALUES (?)", [(k,) for k in (*SETTINGS, "complexity_approved", "logo_path")])
     if not c.execute("SELECT 1 FROM complexity_levels LIMIT 1").fetchone():

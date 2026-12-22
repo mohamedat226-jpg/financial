@@ -44,20 +44,20 @@ def _weighted(a: dict, qid: str) -> tuple[D | None, str, str]:
     if peak is None or months is None:
         return D(base), "", ""
     v = r2((D(base) * (12 - months) + D(peak) * months) / 12)
-    return v, f"average of {12 - months} normal months × {base} and {months} peak months × {peak}", \
-        f"متوسط {12 - months} شهر عادي × {base} و{months} شهر ذروة × {peak}"
+    return v, f"Average over the year: normal months {12 - months} × {base}, peak months {months} × {peak}", \
+        f"متوسط السنة: الأشهر العادية {12 - months} × {base}، وأشهر الذروة {months} × {peak}"
 
 
 def bank_gross(a: dict, banks: list[dict]) -> tuple[int | None, str, str]:
     n, total = a.get("bank_count"), a.get("bank_total")
     if n == 0:
-        return 0, "no bank accounts", "لا توجد حسابات بنكية"
+        return 0, "No bank accounts", "لا توجد حسابات بنكية"
     full = bool(banks) and all(b["incoming"] is not None and b["outgoing"] is not None for b in banks)
     if full and n == len(banks):
         g = sum(b["incoming"] + b["outgoing"] for b in banks)
-        return g, f"{g} movements in {n} accounts", f"{g} حركة في {n} حساب"
+        return g, f"Movements: {g}, accounts: {n}", f"عدد الحركات: {g}، عدد الحسابات: {n}"
     if total is not None:
-        return total, f"{total} movements per the stated total (accounts table incomplete)", f"{total} حركة حسب الإجمالي المصرح به (جدول الحسابات غير مكتمل)"
+        return total, f"Stated total: {total} (accounts table incomplete)", f"الإجمالي المصرح به: {total} (جدول الحسابات غير مكتمل)"
     return None, "", ""
 
 
@@ -79,7 +79,7 @@ def volumes(inputs: dict) -> dict:
     parts = [sv, a.get("sales_credit_notes"), a.get("sales_debit_notes")]
     put("sales", None if None in parts else sum(map(D, parts)),
         "Invoices + credit notes + debit notes" + (f"; invoices: {en}" if en else ""),
-        "الفواتير + الإشعارات الدائنة + إشعارات الخصم" + (f"؛ الفواتير: {ar}" if ar else ""))
+        "الفواتير + الإشعارات الدائنة + الإشعارات المدينة" + (f"؛ الفواتير: {ar}" if ar else ""))
     pv, en, ar = _weighted(a, "purch_invoices")
     parts = [pv, a.get("purch_expenses")]
     put("purchases", None if None in parts else sum(map(D, parts)),
@@ -116,7 +116,7 @@ def missing_inputs(inputs: dict) -> tuple[list[dict], int, int]:
     items = []   # (critical, answered, field, en, ar, section)
     for f, en, ar in (("cr_number", "Commercial registration number", "رقم السجل التجاري"),
                       ("activity_id", "Business activity", "النشاط الاقتصادي"), ("legal_type", "Legal entity type", "نوع المنشأة"),
-                      ("fiscal_year_end", "Financial year-end", "نهاية السنة المالية"), ("contact", "Contact person", "جهة الاتصال")):
+                      ("fiscal_year_end", "Financial year-end", "نهاية السنة المالية"), ("contact", "Main contact", "جهة الاتصال الرئيسية")):
         items.append((f == "activity_id", client.get(f) is not None, f, en, ar, "client"))
     items.append(("BOOKKEEPING" in sv, client.get("branches") is not None, "branches", "Number of branches", "عدد الفروع", "client"))
     for q in QUESTIONS:
@@ -165,15 +165,15 @@ def alerts(inputs: dict, vol: dict) -> list[dict]:
     n = a.get("bank_count")
     if n and bank_gross(a, banks)[0] is None:
         add("BANK_NO_MOVEMENTS", "critical" if in_scope("bank", sv) else "warning",
-            f"The client has {n} bank accounts but monthly movements are missing.", f"لدى العميل {n} حساب بنكي دون إدخال عدد الحركات الشهرية.")
+            f"Bank accounts: {n}, but their monthly movements are missing.", f"عدد الحسابات البنكية: {n}، ولم تُدخل حركاتها الشهرية.")
     if n is not None and banks and n != len(banks):
         add("BANK_COUNT", "warning", f"Stated bank accounts: {n}; accounts in the table: {len(banks)}.",
-            f"عدد الحسابات المصرح به {n}، والمدرج في الجدول {len(banks)}.")
+            f"عدد الحسابات المصرح به: {n}، والمدرج في الجدول: {len(banks)}.")
     if banks and n == len(banks) and a.get("bank_total") is not None and all(b["incoming"] is not None and b["outgoing"] is not None for b in banks):
         t = sum(b["incoming"] + b["outgoing"] for b in banks)
         if t != a["bank_total"]:
             add("BANK_TOTAL", "warning", f"Accounts table totals {t} movements but the stated total is {a['bank_total']}. The table is used.",
-                f"إجمالي جدول الحسابات {t} حركة والإجمالي المصرح به {a['bank_total']}. اعتُمد الجدول.")
+                f"إجمالي حركات جدول الحسابات: {t}، والإجمالي المصرح به: {a['bank_total']}. اعتُمد الجدول.")
     g = bank_gross(a, banks)[0]
     if g is not None and a.get("bank_transfers_has") and a.get("bank_transfers") is not None and a["bank_transfers"] * 2 > g:
         add("BANK_TRANSFERS", "critical", "Own-account transfers exceed half of all bank movements, which is not possible.",
@@ -183,7 +183,7 @@ def alerts(inputs: dict, vol: dict) -> list[dict]:
     emp, pr = a.get("emp_total"), a.get("emp_payroll")
     if emp and "PAYROLL" not in sv and a.get("payroll_by") in (None, "none"):
         add("PAYROLL_OWNER", "warning", f"The client has {emp} employees, payroll is out of scope, and nobody is named as responsible for it.",
-            f"لدى العميل {emp} موظف وخدمة الرواتب غير مطلوبة ولم تُحدد الجهة المسؤولة عنها.")
+            f"عدد موظفي العميل: {emp}، وخدمة الرواتب غير مطلوبة ولم تُحدد الجهة المسؤولة عنها.")
     if emp is not None and pr is not None and pr > emp:
         add("PAYROLL_OVER", "critical" if "PAYROLL" in sv else "warning", "Employees in payroll exceed total employees.", "عدد الموظفين المعالجة رواتبهم أكبر من إجمالي الموظفين.")
     if "PAYROLL" in sv and pr == 0:
@@ -237,7 +237,7 @@ def alerts(inputs: dict, vol: dict) -> list[dict]:
         if "CLEANUP" not in sv:
             add("BACKLOG_SCOPE", "warning", "There is an accounting backlog but historical cleanup is out of scope.", "توجد أعمال متراكمة ومعالجتها خارج النطاق.")
         if m and m >= 12:
-            add("BACKLOG_YEARS", "warning", f"The accounting backlog is {m} months.", f"توجد بيانات محاسبية متراكمة منذ {m} شهرًا.")
+            add("BACKLOG_YEARS", "warning", f"Months of accounting backlog: {m}.", f"عدد أشهر الأعمال المحاسبية المتراكمة: {m}.")
     if a.get("cash_has") is False and a.get("purch_petty"):
         add("PETTY_NO_CASH", "warning", "Petty cash invoices are stated but the client says there is no cash.", "توجد فواتير نثرية مع الإفادة بعدم وجود معاملات نقدية.")
     for qid, en, ar in (("sales_invoices", "sales", "المبيعات"), ("purch_invoices", "purchases", "المشتريات")):

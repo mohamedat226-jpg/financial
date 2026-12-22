@@ -21,7 +21,7 @@ PERMISSIONS = {
     "edit_client": (("manager", "accountant", "sales"), "Register and edit clients", "تسجيل العملاء وتعديلهم"),
     "delete_client": ((), "Delete clients", "حذف العملاء"),
     "send_questionnaire": (("manager", "accountant", "sales"), "Send questionnaires", "إرسال الاستبيانات"),
-    "edit_kyc": (("manager", "accountant"), "Complete the KYC questionnaire", "تعبئة استبيان العميل"),
+    "edit_kyc": (("manager", "accountant"), "Complete the questionnaire", "تعبئة استبيان العميل"),
     "upload_documents": (("manager", "accountant"), "Upload documents", "رفع المستندات"),
     "waive_documents": (("manager",), "Waive a required document", "الاستثناء من مستند مطلوب"),
     "assess": (("manager", "accountant"), "Generate assessments", "إعداد التقييم الأولي"),
@@ -35,6 +35,7 @@ PERMISSIONS = {
     "manage_users": ((), "Manage users and permissions", "إدارة المستخدمين والصلاحيات"),
     "view_audit": ((), "View the audit trail", "عرض سجل التدقيق"),
 }
+SYSTEM_ADMIN = "System Administrator"      # name given to the first user; shown in the reader's language
 _fails: dict[str, list[float]] = {}
 _fail_lock = threading.Lock()
 
@@ -78,7 +79,7 @@ def ensure_bootstrap_admin() -> str | None:
         return None
     given = os.environ.get("PRICING_ADMIN_PASSWORD")
     pwd = given or secrets.token_urlsafe(12)
-    create_user("admin", "System Administrator", pwd, "admin", "system")
+    create_user("admin", SYSTEM_ADMIN, pwd, "admin", "system")
     return None if given else pwd
 
 
@@ -101,12 +102,16 @@ def login(username: str, password: str) -> str:
         raise AppError(401, "Invalid username or password", "اسم المستخدم أو كلمة المرور غير صحيحة")
     with _fail_lock:
         _fails.pop(username, None)
+    return open_session(u)
+
+
+def open_session(u: dict) -> str:
     token = secrets.token_urlsafe(32)
     exp = (datetime.now(timezone.utc) + timedelta(hours=config.SESSION_HOURS)).isoformat()
     with db.tx() as c:
         c.execute("DELETE FROM sessions WHERE expires_at<?", (datetime.now(timezone.utc).isoformat(),))
         c.execute("INSERT INTO sessions VALUES (?,?,?)", (_sha(token), u["id"], exp))
-        db.log(username, "user", u["id"], "login")
+        db.log(u["username"], "user", u["id"], "login")
     return token
 
 
