@@ -62,3 +62,18 @@ jobs:
         env:
           AUDIT_EXTRACTION_MODE: rules_only
         run: python -m pytest tests -v -rs
+
+  pricing-image:
+    name: Pricing app image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the container
+        env:
+          DOMAIN: localhost
+          PRICING_ADMIN_PASSWORD: ci-only-password
+        run: |
+          cd deploy/pricing
+          docker compose up -d --build --wait --wait-timeout 90 app
+          docker compose exec -T app python -m pricing_app.backup create /tmp/backup

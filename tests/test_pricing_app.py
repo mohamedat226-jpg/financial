@@ -382,3 +382,33 @@ def test_ui_strings_are_bilingual():
     for f in js.glob("*.js"):
         used |= set(re.findall(r"\bt\('([\w.]+)'\)", f.read_text(encoding="utf-8")))
     assert used and not used - set(table)
+
+
+# -------------------------------------------------------------------------------------- deployment
+def test_public_surface_and_logo(api):
+    c = api["c"]
+    assert c.get("/healthz").json() == {"ok": True}
+    assert c.get("/docs").status_code == c.get("/openapi.json").status_code == 404   # the API description is not public
+    assert c.get("/static/logo.png").status_code == 200
+    assert (config.UPLOAD_DIR / db.q1("SELECT value FROM pricing_config WHERE key='logo_path'")["value"]).is_file()
+
+
+def test_backup_and_restore(api, tmp_path, monkeypatch):
+    from pricing_app import backup
+    cid = fill(api["manager"], "Backup Co", "1010000088")
+    upload(api["manager"], cid, "cr")
+    files = {p.relative_to(config.UPLOAD_DIR) for p in config.UPLOAD_DIR.rglob("*") if p.is_file()}
+    first = backup.create(tmp_path / "b", keep=1)
+    second = backup.create(tmp_path / "b", keep=1)
+    assert not first.exists() and second.exists() and len(list((tmp_path / "b").iterdir())) == 1
+    with pytest.raises(SystemExit):
+        backup.restore(second)                                                       # never over existing data
+    new = tmp_path / "restored"
+    (new / "uploads").mkdir(parents=True)
+    for k, v in (("DATA_DIR", new), ("UPLOAD_DIR", new / "uploads"), ("DB_PATH", new / "pricing.db")):
+        monkeypatch.setattr(config, k, v)
+    backup.restore(second)
+    c = db._connect()
+    assert c.execute("SELECT name FROM clients WHERE id=?", (cid,)).fetchone()[0] == "Backup Co"
+    c.close()
+    assert {p.relative_to(new / "uploads") for p in (new / "uploads").rglob("*") if p.is_file()} == files

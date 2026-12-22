@@ -5,7 +5,10 @@ firm enters them. The complexity points below are a *proposed* starting rule set
 an authorised user approves it in the pricing configuration."""
 from __future__ import annotations
 
+import shutil
 import sqlite3
+
+from . import config
 
 LEGAL_TYPES = {
     "llc": ("Limited Liability Company", "شركة ذات مسؤولية محدودة"),
@@ -193,5 +196,10 @@ def seed(c: sqlite3.Connection) -> None:
         for k, v in (("company_name_ar", "شركة المسار الواضح للاستشارات المهنية"),
                      ("company_name_en", "Al Masar Al Wadhih Professional Consulting")):
             c.execute("UPDATE pricing_config SET value=? WHERE key=? AND value IS NULL", (v, k))
+    if c.execute("SELECT 1 FROM pricing_config WHERE key='logo_path' AND value IS NULL").fetchone():
+        # copied to the data folder like an uploaded logo, so a quote keeps the logo it was issued with
+        (config.UPLOAD_DIR / "brand").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(config.BASE_DIR / "static" / "logo.png", config.UPLOAD_DIR / "brand" / "default.png")
+        c.execute("UPDATE pricing_config SET value='brand/default.png' WHERE key='logo_path'")
     c.executemany("INSERT OR IGNORE INTO user_permissions VALUES (?,?,?)",
                   [(r, p, int(r in d[0])) for p, d in PERMISSIONS.items() for r in ROLES if r != "admin"])

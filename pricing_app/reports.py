@@ -26,7 +26,7 @@ from .pricing import SECTIONS
 FONT, BOLD = "NotoNaskh", "NotoNaskh-B"
 pdfmetrics.registerFont(TTFont(FONT, str(config.BASE_DIR / "fonts" / "NotoNaskhArabic_400Regular.ttf")))
 pdfmetrics.registerFont(TTFont(BOLD, str(config.BASE_DIR / "fonts" / "NotoNaskhArabic_700Bold.ttf")))
-NAVY, GOLD, WARM, LINE, MUTED = (colors.HexColor(x) for x in ("#0f233d", "#9a7a3c", "#f4f1e8", "#d9dde3", "#5e6978"))
+NAVY, ACCENT, WARM, LINE, MUTED = (colors.HexColor(x) for x in ("#0f233d", "#00da76", "#eef4f1", "#d9dde3", "#5e6978"))
 W = A4[0] - 36 * mm
 
 
@@ -104,7 +104,7 @@ def _build(story, watermark: str | None, footer: str) -> bytes:
         c.setFillColor(MUTED)
         c.drawString(18 * mm, 10 * mm, get_display(arabic_reshaper.reshape(footer)))
         c.drawRightString(A4[0] - 18 * mm, 10 * mm, str(d.page))
-        c.setFillColor(GOLD)
+        c.setFillColor(ACCENT)
         c.rect(0, A4[1] - 3 * mm, A4[0], 3 * mm, stroke=0, fill=1)
         if watermark:
             c.setFont(BOLD, 54)
@@ -136,7 +136,7 @@ def _letterhead(d: Doc, co: dict, title: str):
     widths = [W * .72, W * .28]
     d.add(Table([row[::-1] if d.ar else row], colWidths=widths[::-1] if d.ar else widths,
                 style=[("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 0), (0, 0), "LEFT"), ("ALIGN", (-1, 0), (-1, 0), "RIGHT"),
-                       ("LINEBELOW", (0, 0), (-1, -1), 1, GOLD), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]),
+                       ("LINEBELOW", (0, 0), (-1, -1), 1, ACCENT), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]),
           d.p(title, 16, True, NAVY, before=6), Spacer(1, 6))
 
 

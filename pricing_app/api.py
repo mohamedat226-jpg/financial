@@ -36,7 +36,7 @@ async def _lifespan(_app):
     yield
 
 
-app = FastAPI(title="Al Masar – Client Onboarding & Pricing", version="1.0.0", lifespan=_lifespan)
+app = FastAPI(title="Al Masar – Client Onboarding & Pricing", version="1.0.0", lifespan=_lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.exception_handler(AppError)
@@ -65,6 +65,12 @@ async def _headers(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         r.headers["Cache-Control"] = "no-store"
     return r
+
+
+@app.get("/healthz", include_in_schema=False)
+def healthz():
+    db.q1("SELECT 1 FROM users LIMIT 1")
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------------------------------- auth
