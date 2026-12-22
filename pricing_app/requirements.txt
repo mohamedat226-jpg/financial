@@ -1,0 +1,9 @@
+# Runtime packages of the pricing app only (the Docker image installs this file)
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+pydantic>=2.0
+openpyxl>=3.1
+reportlab>=4.0
+arabic-reshaper>=3.0
+python-bidi>=0.4

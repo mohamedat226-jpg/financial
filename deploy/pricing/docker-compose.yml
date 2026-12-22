@@ -1,0 +1,46 @@
+name: masar-pricing
+
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/pricing/Dockerfile
+    image: masar-pricing
+    restart: unless-stopped
+    environment:
+      PRICING_ADMIN_PASSWORD: ${PRICING_ADMIN_PASSWORD:?set it in deploy/pricing/.env}
+    volumes: [data:/data]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Daily copy of the database and documents into the backups volume; the last 30 are kept
+  backup:
+    image: masar-pricing
+    restart: unless-stopped
+    depends_on:
+      app: {condition: service_healthy}
+    healthcheck: {disable: true}
+    init: true
+    command: ["sh", "-c", "while true; do python -m pricing_app.backup create /backups --keep 30; sleep 86400; done"]
+    volumes: ["data:/data", "backups:/backups"]
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Obtains and renews the HTTPS certificate for DOMAIN; the only service open to the internet
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app: {condition: service_healthy}
+    environment:
+      DOMAIN: ${DOMAIN:?set it in deploy/pricing/.env}
+    ports: ["80:80", "443:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+
+volumes:
+  data:
+  backups:
+  caddy:

@@ -9,6 +9,7 @@ kept distinct from auditor-confirmed data.
 ## Documentation
 
 * [Arabic user guide for the audit team](docs/USER_GUIDE_AR.md) (دليل الاستخدام بالعربية)
+* [Client onboarding & pricing app](docs/PRICING_APP_AR.md) (`pricing_app/`, a separate app on port 8002; Arabic guide)
 * [Phase 6 completion report](docs/PHASE_6_COMPLETION_REPORT.md) (final verification and project sign-off)
 
 ## Quick start

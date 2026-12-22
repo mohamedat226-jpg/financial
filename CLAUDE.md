@@ -35,6 +35,23 @@ FastAPI backend + single-page UI (vanilla JS, EN/AR with RTL) in `audit_app/`. T
 14. **Report after each phase:** commands run with exit codes, files changed, errors and fixes, and acceptance
     criteria with evidence (pass/fail).
 
+## Client onboarding & pricing app (`pricing_app/`)
+Standalone app with its own database, users and data folder (`PRICING_DATA_DIR`, default `data/pricing`); it imports nothing from `audit_app/`.
+- **No assumed prices.** Fees, tiers, standard minutes, hourly cost and VAT rate are never seeded or suggested; an unset value blocks the
+  total and the quote. The seeded complexity rules are a proposal and block quotes until an admin approves them.
+- **Missing is not zero.** An unanswered question gives a `None` volume and is reported; only an entered 0 counts as zero.
+- **No double counting.** `workload.volumes` is the only place volumes are derived (own-account transfers, petty cash, processed employees).
+- **Compliance and one-time work** stay outside the multiplier, discount and minimum fee.
+- **Issued quotes never change**: they are read from their snapshot. The preparer of a quote cannot approve it, admins included.
+- The audit log is append-only (database triggers). Amounts are `Decimal`, stored as text.
+- UI strings live in `pricing_app/static/i18n.js` as `[English, Arabic]`.
+- `pricing_app/offline/` builds the one-file HTML version (same Python code, run in the browser by Pyodide; data in IndexedDB). Endpoints must stay
+  synchronous and free of threads. The built file (~18 MB) is not committed. By the owner's request it opens without a password and
+  "Switch user" lists the users (`window.MASAR_OFFLINE`); the server version always requires signing in.
+- Codes stored in the audit log are worded per language in `pricing_app/labels.py`; add new entities, actions and fields there.
+- Deployment files are in `deploy/pricing/` (Docker Compose, Caddy for HTTPS, daily backup); guide: `docs/PRICING_DEPLOY_AR.md`. Run one
+  worker only. A new runtime package goes in both `requirements.txt` and `pricing_app/requirements.txt`.
+
 ## Commands
 - Install: `pip install -r requirements.txt`
 - Run: `AUDIT_ADMIN_PASSWORD='…' python -m uvicorn audit_app.api:app --port 8000` (or `./run.sh`)
@@ -44,5 +61,6 @@ FastAPI backend + single-page UI (vanilla JS, EN/AR with RTL) in `audit_app/`. T
 - ZATCA QR: `python -m pytest tests/test_zatca_qr.py -v`
 - Full integration: `python -m pytest tests/test_e2e.py -v`
 - General ledger: `python -m pytest tests/test_gl.py -v`
+- Pricing app: `PRICING_ADMIN_PASSWORD='…' ./run_pricing.sh` (port 8002); tests: `python -m pytest tests/test_pricing_app.py -v`
 - CI: `.github/workflows/ci.yml` runs the suite on Python 3.11 and 3.13 for every pull request and push to `main`,
   with OpenCV and LibreOffice installed so the QR and Excel recalculation tests cannot silently skip.
