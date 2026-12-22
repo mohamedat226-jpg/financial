@@ -100,4 +100,4 @@ jobs:
       - name: Tests
         run: |
           .venv\Scripts\python.exe -m pip install -q pytest httpx
-          .venv\Scripts\python.exe -m pytest tests/test_pricing_app.py -q
+          .venv\Scripts\python.exe -m pytest tests/test_pricing_app.py -q --noconftest

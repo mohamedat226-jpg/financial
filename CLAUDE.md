@@ -45,6 +45,8 @@ Standalone app with its own database, users and data folder (`PRICING_DATA_DIR`,
 - **Issued quotes never change**: they are read from their snapshot. The preparer of a quote cannot approve it, admins included.
 - The audit log is append-only (database triggers). Amounts are `Decimal`, stored as text.
 - UI strings live in `pricing_app/static/i18n.js` as `[English, Arabic]`.
+- `pricing_app/offline/` builds the one-file HTML version (same Python code, run in the browser by Pyodide; data in IndexedDB). Endpoints must stay
+  synchronous and free of threads. The built file (~18 MB) is not committed.
 - Deployment files are in `deploy/pricing/` (Docker Compose, Caddy for HTTPS, daily backup); guide: `docs/PRICING_DEPLOY_AR.md`. Run one
   worker only. A new runtime package goes in both `requirements.txt` and `pricing_app/requirements.txt`.
 
