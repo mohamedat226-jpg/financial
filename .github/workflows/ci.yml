@@ -47,6 +47,7 @@ jobs:
         run: |
           node --check audit_app/static/app.js
           node --check audit_app/static/i18n.js
+          for f in pricing_app/static/*.js; do node --check "$f"; done
 
       # The QR, LibreOffice and OCR tests skip themselves when their tool is missing.
       # In CI both must be present, so fail early rather than pass on a skip.
